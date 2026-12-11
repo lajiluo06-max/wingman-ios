@@ -27,16 +27,41 @@
 
 ### 路径 B｜没有 Mac（GitHub 云端编译 + Windows 签名，约 40 分钟）
 
-1. 把 `Wingman-iOS` 目录推到你的 GitHub 仓库（公开/私有都行）
-2. 仓库 → Actions → 左侧 `Build unsigned IPA` → Run workflow
-3. 跑完后在该次运行页面底部下载 `Wingman-unsigned-ipa`
-4. Windows 上装 [Sideloadly](https://sideloadly.io/)（还需要 iTunes 或 Apple Devices 提供驱动）
-5. Sideloadly 里：iPhone 连电脑 → 拖入 `Wingman-unsigned.ipa` → 填你的 Apple ID → Start
-6. iPhone 设置 → 通用 → VPN与设备管理 → 信任证书
-7. 首次装完如果提示「需要开发者模式」：设置 → 隐私与安全性 → 开发者模式 → 打开 → 重启
-8. 按路径 A 的第 6–7 步启用键盘
+本地已经 `git init` 并提交好了，你只需要一个 GitHub 仓库。
 
-> 免费 Apple ID 签名同样 **7 天过期**，过期后重复第 5 步即可（不用重新编译）。
+**B1. 建仓库并推送**
+
+1. github.com → New repository → 名字随意（如 `wingman-ios`）→ **不要**勾 README / .gitignore → Create
+2. 在 Windows 终端执行（把地址换成你的）：
+
+```bash
+cd "D:\work Buddy\2026-12-08-15-28-07\Wingman-iOS"
+git remote add origin https://github.com/<你的用户名>/wingman-ios.git
+git branch -M main
+git push -u origin main
+```
+
+> 首次 push 会弹浏览器登录 GitHub，授权一次即可。
+> 不要用网页「Upload files」——隐藏目录 `.github` 会被漏掉，流水线就不会出现。
+
+**B2. 云端编译**
+
+3. 仓库页 → `Actions` → 左侧 `Build unsigned IPA` → `Run workflow` → 绿色按钮
+4. 约 3–5 分钟跑完（绿勾）→ 点进这次运行 → 页面底部 `Artifacts` → 下载 `Wingman-unsigned-ipa`
+5. 解压得到 `Wingman-unsigned.ipa`
+
+**B3. 签名安装**
+
+6. Windows 装 [Sideloadly](https://sideloadly.io/)，另需 iTunes 或 Microsoft Store 的「Apple Devices」提供驱动
+7. iPhone 连线 → Sideloadly 顶部选到你的设备 → 把 ipa 拖进窗口 → `Apple ID` 填你的账号 → `Start`
+8. 输入 Apple ID 密码（开了双重认证的话，去 appleid.apple.com 生成一个「App 专用密码」填进去）
+9. iPhone：设置 → 通用 → VPN与设备管理 → 信任该开发者
+10. 若提示需要开发者模式：设置 → 隐私与安全性 → 开发者模式 → 打开 → 重启手机
+11. 启用键盘：设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → 军师 → 点开 → 允许完全访问
+12. 聊天里长按对方消息复制 → 输入框 🌐 切到军师 → 点「军师」→ 点一条话术
+
+> 免费 Apple ID 签名 **7 天过期**。过期后重复第 7 步（不用重新编译）。
+> 若 Sideloadly 报错说扩展签名失败，说明免费证书对 App Extension 不友好 —— 这时只能换 $99 账号或借一台 Mac。
 
 ### 路径 C｜$99 开发者账号
 
