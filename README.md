@@ -3,6 +3,12 @@
 形态同 Lovekey / 灵焰：**复制对话 → 键盘上点「军师」→ 3 条话术 → 点一条直接插进输入框**。
 没有「选人设」这一步，装上就能用。
 
+## 当前状态（2026-12-11）
+
+- 仓库：https://github.com/lajiluo06-max/wingman-ios （**公开**，私有仓库的 macOS 任务会被立即取消）
+- 云端编译已通过，产物：`Wingman-unsigned.ipa`（约 289 KB，含 `Wingman.app` + `PlugIns/Wingman Keyboard.appex`）
+- 已知修正：`runs-on` 必须是 `macos-latest`（`macos-14` 会被秒取消）
+
 > ⚠️ 本工程在 Windows 上生成，**没有经过 Xcode 编译验证**。首次打开若报错，见文末「兜底方案」。
 
 ---
