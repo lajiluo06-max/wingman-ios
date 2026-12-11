@@ -1,0 +1,437 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		BBBB00000000000000000001 /* WingmanApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000001 /* WingmanApp.swift */; };
+		BBBB00000000000000000002 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000002 /* Models.swift */; };
+		BBBB00000000000000000003 /* SharedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000003 /* SharedSettings.swift */; };
+		BBBB00000000000000000004 /* ChatParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000004 /* ChatParser.swift */; };
+		BBBB00000000000000000005 /* PromptBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000005 /* PromptBuilder.swift */; };
+		BBBB00000000000000000006 /* LLMClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000006 /* LLMClient.swift */; };
+		BBBB00000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000007 /* Assets.xcassets */; };
+		BBBB00000000000000000008 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000008 /* PrivacyInfo.xcprivacy */; };
+		BBBB00000000000000000009 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000009 /* KeyboardViewController.swift */; };
+		BBBB00000000000000000010 /* KeyboardRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000010 /* KeyboardRootView.swift */; };
+		BBBB00000000000000000011 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000002 /* Models.swift */; };
+		BBBB00000000000000000012 /* SharedSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000003 /* SharedSettings.swift */; };
+		BBBB00000000000000000013 /* ChatParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000004 /* ChatParser.swift */; };
+		BBBB00000000000000000014 /* PromptBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000005 /* PromptBuilder.swift */; };
+		BBBB00000000000000000015 /* LLMClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000006 /* LLMClient.swift */; };
+		BBBB00000000000000000016 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000011 /* PrivacyInfo.xcprivacy */; };
+		BBBB00000000000000000092 /* Wingman Keyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AAAA00000000000000000091 /* Wingman Keyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		444400000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 222200000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EEEE00000000000000000002;
+			remoteInfo = "Wingman Keyboard";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		DDDD00000000000000000004 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				BBBB00000000000000000092 /* Wingman Keyboard.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		AAAA00000000000000000001 /* WingmanApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WingmanApp.swift; sourceTree = "<group>"; };
+		AAAA00000000000000000002 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		AAAA00000000000000000003 /* SharedSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSettings.swift; sourceTree = "<group>"; };
+		AAAA00000000000000000004 /* ChatParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatParser.swift; sourceTree = "<group>"; };
+		AAAA00000000000000000005 /* PromptBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptBuilder.swift; sourceTree = "<group>"; };
+		AAAA00000000000000000006 /* LLMClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMClient.swift; sourceTree = "<group>"; };
+		AAAA00000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AAAA00000000000000000008 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		AAAA00000000000000000009 /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+		AAAA00000000000000000010 /* KeyboardRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardRootView.swift; sourceTree = "<group>"; };
+		AAAA00000000000000000011 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		AAAA00000000000000000012 /* Wingman.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Wingman.entitlements; sourceTree = "<group>"; };
+		AAAA00000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AAAA00000000000000000014 /* WingmanKeyboard.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WingmanKeyboard.entitlements; sourceTree = "<group>"; };
+		AAAA00000000000000000090 /* Wingman.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Wingman.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AAAA00000000000000000091 /* Wingman Keyboard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "Wingman Keyboard.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		DDDD00000000000000000011 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDD00000000000000000012 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		CCCC00000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				CCCC00000000000000000002 /* Wingman */,
+				CCCC00000000000000000003 /* WingmanKeyboard */,
+				CCCC00000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		CCCC00000000000000000002 /* Wingman */ = {
+			isa = PBXGroup;
+			children = (
+				AAAA00000000000000000001 /* WingmanApp.swift */,
+				AAAA00000000000000000002 /* Models.swift */,
+				AAAA00000000000000000003 /* SharedSettings.swift */,
+				AAAA00000000000000000004 /* ChatParser.swift */,
+				AAAA00000000000000000005 /* PromptBuilder.swift */,
+				AAAA00000000000000000006 /* LLMClient.swift */,
+				AAAA00000000000000000007 /* Assets.xcassets */,
+				AAAA00000000000000000008 /* PrivacyInfo.xcprivacy */,
+				AAAA00000000000000000012 /* Wingman.entitlements */,
+			);
+			path = Wingman;
+			sourceTree = "<group>";
+		};
+		CCCC00000000000000000003 /* WingmanKeyboard */ = {
+			isa = PBXGroup;
+			children = (
+				AAAA00000000000000000009 /* KeyboardViewController.swift */,
+				AAAA00000000000000000010 /* KeyboardRootView.swift */,
+				AAAA00000000000000000013 /* Info.plist */,
+				AAAA00000000000000000011 /* PrivacyInfo.xcprivacy */,
+				AAAA00000000000000000014 /* WingmanKeyboard.entitlements */,
+			);
+			path = WingmanKeyboard;
+			sourceTree = "<group>";
+		};
+		CCCC00000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AAAA00000000000000000090 /* Wingman.app */,
+				AAAA00000000000000000091 /* Wingman Keyboard.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		EEEE00000000000000000001 /* Wingman */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 111100000000000000000002 /* Build configuration list for PBXNativeTarget "Wingman" */;
+			buildPhases = (
+				DDDD00000000000000000001 /* Sources */,
+				DDDD00000000000000000011 /* Frameworks */,
+				DDDD00000000000000000002 /* Resources */,
+				DDDD00000000000000000004 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				444400000000000000000002 /* PBXTargetDependency */,
+			);
+			name = Wingman;
+			productName = Wingman;
+			productReference = AAAA00000000000000000090 /* Wingman.app */;
+			productType = "com.apple.product-type.application";
+		};
+		EEEE00000000000000000002 /* Wingman Keyboard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 111100000000000000000003 /* Build configuration list for PBXNativeTarget "Wingman Keyboard" */;
+			buildPhases = (
+				DDDD00000000000000000005 /* Sources */,
+				DDDD00000000000000000012 /* Frameworks */,
+				DDDD00000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Wingman Keyboard";
+			productName = "Wingman Keyboard";
+			productReference = AAAA00000000000000000091 /* Wingman Keyboard.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		222200000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					EEEE00000000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					EEEE00000000000000000002 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 111100000000000000000001 /* Build configuration list for PBXProject "Wingman" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				zh_CN,
+				en,
+				Base,
+			);
+			mainGroup = CCCC00000000000000000001;
+			productRefGroup = CCCC00000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				EEEE00000000000000000001 /* Wingman */,
+				EEEE00000000000000000002 /* Wingman Keyboard */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		DDDD00000000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BBBB00000000000000000007,
+				BBBB00000000000000000008,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDD00000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BBBB00000000000000000016,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		DDDD00000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BBBB00000000000000000001,
+				BBBB00000000000000000002,
+				BBBB00000000000000000003,
+				BBBB00000000000000000004,
+				BBBB00000000000000000005,
+				BBBB00000000000000000006,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DDDD00000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BBBB00000000000000000009,
+				BBBB00000000000000000010,
+				BBBB00000000000000000011,
+				BBBB00000000000000000012,
+				BBBB00000000000000000013,
+				BBBB00000000000000000014,
+				BBBB00000000000000000015,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		444400000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EEEE00000000000000000002 /* Wingman Keyboard */;
+			targetProxy = 444400000000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		FFFF00000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = ( "DEBUG=1", "$(inherited)", );
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		FFFF00000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		FFFF00000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Wingman/Wingman.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "军师";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = ( "$(inherited)", "@executable_path/Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourname.wingman;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		FFFF00000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Wingman/Wingman.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "军师";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = ( "$(inherited)", "@executable_path/Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourname.wingman;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		FFFF00000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = WingmanKeyboard/WingmanKeyboard.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = WingmanKeyboard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ( "$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourname.wingman.keyboard;
+				PRODUCT_NAME = "Wingman Keyboard";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		FFFF00000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = WingmanKeyboard/WingmanKeyboard.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = WingmanKeyboard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = ( "$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yourname.wingman.keyboard;
+				PRODUCT_NAME = "Wingman Keyboard";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		111100000000000000000001 /* Build configuration list for PBXProject "Wingman" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FFFF00000000000000000001 /* Debug */,
+				FFFF00000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		111100000000000000000002 /* Build configuration list for PBXNativeTarget "Wingman" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FFFF00000000000000000003 /* Debug */,
+				FFFF00000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		111100000000000000000003 /* Build configuration list for PBXNativeTarget "Wingman Keyboard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FFFF00000000000000000005 /* Debug */,
+				FFFF00000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+	};
+	rootObject = 222200000000000000000001 /* Project object */;
+}

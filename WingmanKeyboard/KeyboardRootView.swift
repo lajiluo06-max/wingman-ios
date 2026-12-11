@@ -1,0 +1,255 @@
+import SwiftUI
+import UIKit
+
+struct KeyboardRootView: View {
+    let onInsert: (String) -> Void
+    let onDelete: () -> Void
+    let onNewline: () -> Void
+    let onSpace: () -> Void
+    let onNextKeyboard: () -> Void
+    let readClipboard: () -> String?
+
+    @State private var options: [ReplyOption] = []
+    @State private var isLoading = false
+    @State private var errorText = ""
+    @State private var showSettings = false
+    @State private var keyDraft = ""
+    @State private var baseDraft = ""
+    @State private var modelDraft = ""
+
+    init(onInsert: @escaping (String) -> Void,
+         onDelete: @escaping () -> Void,
+         onNewline: @escaping () -> Void,
+         onSpace: @escaping () -> Void,
+         onNextKeyboard: @escaping () -> Void,
+         readClipboard: @escaping () -> String?) {
+        self.onInsert = onInsert
+        self.onDelete = onDelete
+        self.onNewline = onNewline
+        self.onSpace = onSpace
+        self.onNextKeyboard = onNextKeyboard
+        self.readClipboard = readClipboard
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            content
+            keyRow
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color(uiColor: .systemGray6))
+    }
+
+    // MARK: - 主区域
+
+    @ViewBuilder
+    private var content: some View {
+        if showSettings {
+            settingsPanel
+        } else if isLoading {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("军师在想…")
+                    .font(.system(size: 14))
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
+        } else if !errorText.isEmpty {
+            VStack(spacing: 8) {
+                Text(errorText)
+                    .font(.system(size: 13))
+                    .foregroundColor(.red)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                Button("重试") { generate() }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.teal)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
+        } else if options.isEmpty {
+            VStack(spacing: 6) {
+                Text("复制对方的消息")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.secondary)
+                Text("然后点下面的「军师」")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                if Settings.load().apiKey.isEmpty {
+                    Text("首次使用：点左下 ⚙ 填 API Key")
+                        .font(.system(size: 12))
+                        .foregroundColor(.orange)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
+        } else {
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(options) { option in
+                        Button { use(option.text) } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                Text(option.tag)
+                                    .font(.system(size: 11, weight: .bold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.teal.opacity(0.15))
+                                    .foregroundColor(.teal)
+                                    .cornerRadius(5)
+                                Text(option.text)
+                                    .font(.system(size: 15))
+                                    .foregroundColor(Color(uiColor: .label))
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(uiColor: .secondarySystemBackground))
+                            .cornerRadius(10)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 2)
+            }
+            .frame(maxHeight: 200)
+        }
+    }
+
+    // MARK: - 键盘内设置（没有 App Group 时的唯一入口）
+
+    private var settingsPanel: some View {
+        VStack(spacing: 6) {
+            textField("API Key", text: $keyDraft)
+            textField("Base URL", text: $baseDraft)
+            textField("模型", text: $modelDraft)
+            HStack(spacing: 10) {
+                Button("取消") { showSettings = false }
+                    .font(.system(size: 14))
+                    .foregroundColor(.secondary)
+
+                Button("保存") { saveSettings() }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 7)
+                    .background(Color.teal)
+                    .cornerRadius(8)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func textField(_ placeholder: String, text: Binding<String>) -> some View {
+        TextField(placeholder, text: text)
+            .font(.system(size: 14))
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(Color(uiColor: .secondarySystemBackground))
+            .cornerRadius(8)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color(uiColor: .systemGray4), lineWidth: 0.5)
+            )
+    }
+
+    private func openSettings() {
+        let current = Settings.load()
+        keyDraft = current.apiKey
+        baseDraft = current.baseURL
+        modelDraft = current.model
+        errorText = ""
+        options = []
+        showSettings = true
+    }
+
+    private func saveSettings() {
+        var config = Settings.load()
+        let key = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = baseDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = modelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        config.apiKey = key
+        config.baseURL = base.isEmpty ? "https://api.deepseek.com/v1" : base
+        config.model = model.isEmpty ? "deepseek-chat" : model
+        config.save()
+        showSettings = false
+    }
+
+    // MARK: - 按键行
+
+    private var keyRow: some View {
+        HStack(spacing: 6) {
+            iconButton("⚙", width: 34) { openSettings() }
+            iconButton("🌐", width: 34) { onNextKeyboard() }
+
+            Button { generate() } label: {
+                Text("军师")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(Color.teal)
+                    .cornerRadius(8)
+            }
+            .buttonStyle(.plain)
+
+            iconButton("空格", width: 56) { onSpace() }
+            iconButton("⌫", width: 34) { onDelete() }
+            iconButton("换行", width: 46) { onNewline() }
+        }
+    }
+
+    private func iconButton(_ title: String, width: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 15))
+                .foregroundColor(Color(uiColor: .label))
+                .frame(width: width, height: 42)
+                .background(Color(uiColor: .secondarySystemBackground))
+                .cornerRadius(8)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 业务
+
+    private func generate() {
+        guard !isLoading else { return }
+        let clip = (readClipboard() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clip.isEmpty else {
+            options = []
+            errorText = "剪贴板是空的：先在聊天里长按对方的消息 → 复制"
+            return
+        }
+
+        let conversation = ChatParser.normalize(clip)
+        isLoading = true
+        errorText = ""
+        options = []
+
+        Task {
+            do {
+                let result = try await LLMClient(settings: Settings.load())
+                    .suggest(conversation: conversation, extra: "")
+                await MainActor.run {
+                    options = result.options
+                    isLoading = false
+                }
+            } catch {
+                await MainActor.run {
+                    errorText = error.localizedDescription
+                    isLoading = false
+                }
+            }
+        }
+    }
+
+    private func use(_ text: String) {
+        onInsert(text)
+        options = []
+    }
+}

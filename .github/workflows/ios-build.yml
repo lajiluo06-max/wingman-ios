@@ -1,0 +1,72 @@
+name: Build unsigned IPA
+
+# 没有 Mac 时用这个：云端 macOS 编译出未签名 IPA，
+# 再用 Windows 上的 Sideloadly + 免费 Apple ID 签名装到 iPhone。
+# 仓库根目录是工程目录、还是工程在 Wingman-iOS/ 子目录，都能跑。
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "**/*.swift"
+      - "**/*.plist"
+      - "**/*.entitlements"
+      - "**/*.pbxproj"
+      - "**/*.xcscheme"
+      - ".github/workflows/ios-build.yml"
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate project
+        id: locate
+        run: |
+          if [ -d "Wingman-iOS/Wingman.xcodeproj" ]; then
+            echo "dir=Wingman-iOS" >> "$GITHUB_OUTPUT"
+          elif [ -d "Wingman.xcodeproj" ]; then
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          else
+            echo "找不到 Wingman.xcodeproj" >&2
+            exit 1
+          fi
+          cat "$GITHUB_OUTPUT"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build (no signing)
+        working-directory: ${{ steps.locate.outputs.dir }}
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Wingman.xcodeproj \
+            -scheme Wingman \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tail -80
+
+      - name: Package IPA
+        working-directory: ${{ steps.locate.outputs.dir }}
+        run: |
+          APP="build/Build/Products/Release-iphoneos/Wingman.app"
+          ls -la "$APP"
+          echo "--- PlugIns ---"
+          ls -la "$APP/PlugIns" || true
+          rm -rf Payload Wingman-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Wingman-unsigned.ipa Payload
+          ls -lh Wingman-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wingman-unsigned-ipa
+          path: ${{ steps.locate.outputs.dir }}/Wingman-unsigned.ipa
+          if-no-files-found: error
