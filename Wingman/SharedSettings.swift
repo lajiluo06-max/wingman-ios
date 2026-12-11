@@ -32,6 +32,6 @@ struct Settings: Codable, Equatable {
 
     func save() {
         guard let data = try? JSONEncoder().encode(self) else { return }
-        store.set(data, forKey: Settings.storageKey)
+        Settings.store.set(data, forKey: Settings.storageKey)
     }
 }
