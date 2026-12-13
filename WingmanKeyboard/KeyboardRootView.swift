@@ -17,6 +17,7 @@ struct KeyboardRootView: View {
     @State private var showManual = false
     @State private var manualText = ""
     @State private var fullAccess = false
+    @State private var probeText = ""
     @State private var keyDraft = ""
     @State private var baseDraft = ""
     @State private var modelDraft = ""
@@ -97,7 +98,21 @@ struct KeyboardRootView: View {
 
     @ViewBuilder
     private var mainArea: some View {
-        if showSettings {
+        if !probeText.isEmpty {
+            VStack(spacing: 4) {
+                ScrollView {
+                    Text(probeText)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(Color(uiColor: .label))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+                Button("关闭诊断") { probeText = "" }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.teal)
+            }
+            .frame(maxHeight: 190)
+        } else if showSettings {
             settingsPanel
         } else if isLoading {
             HStack(spacing: 8) {
@@ -207,6 +222,14 @@ struct KeyboardRootView: View {
                     .font(.system(size: 14))
                     .foregroundColor(.secondary)
 
+                Button("🔌 测试") { runProbe() }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(Color.blue)
+                    .cornerRadius(8)
+
                 Button("保存") { saveSettings() }
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.white)
@@ -217,6 +240,19 @@ struct KeyboardRootView: View {
             }
         }
         .padding(.top, 2)
+    }
+
+    private func runProbe() {
+        fullAccess = hasFullAccess()
+        saveSettings()
+        probeText = "完全访问：\(fullAccess ? "开" : "关")\n测试中…"
+        showSettings = false
+        Task {
+            let result = await LLMClient.probe(settings: Settings.load())
+            await MainActor.run {
+                probeText = "完全访问：\(fullAccess ? "开" : "关")\n" + result
+            }
+        }
     }
 
     /// 键盘扩展内 TextField 常常调不起输入法，用剪贴板当传输通道最可靠。
