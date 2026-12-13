@@ -825,10 +825,15 @@ struct SettingsView: View {
                     TextField("模型", text: $settings.model)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    Toggle("深度思考（更准但更慢）", isOn: Binding(
+                        get: { settings.deepThinking ?? false },
+                        set: { settings.deepThinking = $0 }
+                    ))
+                    .font(.system(size: 15))
                 } header: {
                     Text("高级：自带 Key（自用 / 离线部署）")
                 } footer: {
-                    Text("填了 Key 且清空「服务器地址」时，请求直连模型服务，不经过我们。Key 只存本机。")
+                    Text("默认模型 deepseek-flash（DeepSeek-V4.1-Flash），能看图。深度思考打开后会先推理再回答，质量更好但要多等几秒。")
                 }
 
                 Section {
