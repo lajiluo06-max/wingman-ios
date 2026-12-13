@@ -15,7 +15,7 @@ final class KeyboardViewController: UIInputViewController {
             onDelete: { [weak self] in
                 self?.textDocumentProxy.deleteBackward()
             },
-            onNewline: { [weak self] in
+            onSend: { [weak self] in
                 self?.textDocumentProxy.insertText("\n")
             },
             onSpace: { [weak self] in
@@ -46,7 +46,7 @@ final class KeyboardViewController: UIInputViewController {
         controller.didMove(toParent: self)
         host = controller
 
-        let height = view.heightAnchor.constraint(equalToConstant: 330)
+        let height = view.heightAnchor.constraint(equalToConstant: 268)
         height.priority = UILayoutPriority(999)
         height.isActive = true
     }
