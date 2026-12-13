@@ -16,6 +16,8 @@ struct KeyboardRootView: View {
     @State private var errorText = ""
     @State private var showSettings = false
     @State private var showManual = false
+    @State private var showIntents = false
+    @State private var intents: Set<String> = []
     @State private var manualText = ""
     @State private var fullAccess = false
     @State private var probeText = ""
@@ -73,7 +75,60 @@ struct KeyboardRootView: View {
                     .background(Color.orange)
                     .cornerRadius(6)
             }
-            if showManual { manualArea } else { mainArea }
+            if showIntents {
+                intentsPanel
+            } else if showManual {
+                manualArea
+            } else {
+                mainArea
+            }
+        }
+    }
+
+    private let intentOptions = [
+        "推进邀约", "试探态度", "拉长聊天", "收尾结束",
+        "更撩一点", "更稳一点", "安慰对方", "幽默一点",
+        "不提感情", "给台阶"
+    ]
+
+    @ViewBuilder
+    private var intentsPanel: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text("这次想往哪走？（可多选，影响 3 条话术方向）")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                Spacer(minLength: 0)
+                if !intents.isEmpty {
+                    Button("清空") { intents.removeAll() }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.teal)
+                }
+            }
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6),
+                                    GridItem(.flexible(), spacing: 6),
+                                    GridItem(.flexible(), spacing: 6)],
+                          spacing: 6) {
+                    ForEach(intentOptions, id: \.self) { item in
+                        let on = intents.contains(item)
+                        Button {
+                            if on { intents.remove(item) } else { intents.insert(item) }
+                        } label: {
+                            Text(item)
+                                .font(.system(size: 12, weight: on ? .semibold : .regular))
+                                .foregroundColor(on ? .white : Color(uiColor: .label))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 30)
+                                .background(on ? Color.teal : Color(uiColor: .secondarySystemBackground))
+                                .cornerRadius(8)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 1)
+            }
+            .frame(maxHeight: 150)
         }
     }
 
@@ -338,6 +393,7 @@ struct KeyboardRootView: View {
         errorText = ""
         options = []
         showManual = false
+        showIntents = false
         showSettings = true
     }
 
@@ -361,8 +417,24 @@ struct KeyboardRootView: View {
             symbolButton("globe", width: 32) { onNextKeyboard() }
             symbolButton("doc.on.clipboard", width: 32) {
                 showManual.toggle()
+                showIntents = false
                 if showManual { fullAccess = hasFullAccess() }
             }
+            Button {
+                showIntents.toggle()
+                showManual = false
+                if showIntents { fullAccess = hasFullAccess() }
+            } label: {
+                Image(systemName: "scope")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(intents.isEmpty ? Color(uiColor: .label) : .white)
+                    .frame(width: 32, height: 40)
+                    .background(intents.isEmpty
+                                ? Color(uiColor: .secondarySystemBackground)
+                                : Color.teal)
+                    .cornerRadius(9)
+            }
+            .buttonStyle(.plain)
 
             Button { generate() } label: {
                 HStack(spacing: 5) {
@@ -384,7 +456,7 @@ struct KeyboardRootView: View {
             }
             .buttonStyle(.plain)
 
-            textButton("空格", width: 50) { onSpace() }
+            textButton("空格", width: 44) { onSpace() }
             symbolButton("delete.left", width: 36) { onDelete() }
 
             Button { options = []; onSend() } label: {
@@ -464,11 +536,12 @@ struct KeyboardRootView: View {
         errorText = ""
         options = []
         showManual = false
-
+        showIntents = false
         Task {
             do {
+                let want = intents.isEmpty ? "" : "用户这次希望的方向：" + intents.sorted().joined(separator: "、")
                 let result = try await LLMClient(settings: Settings.load())
-                    .suggest(conversation: conversation, extra: "")
+                    .suggest(conversation: conversation, extra: want)
                 await MainActor.run {
                     options = result.options
                     isLoading = false
