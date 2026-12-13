@@ -117,6 +117,7 @@ final class SubscriptionStore: ObservableObject {
 
 struct ContentView: View {
     @ObservedObject var store: SubscriptionStore
+
     @State private var input: String = ""
     @State private var extra: String = ""
     @State private var options: [ReplyOption] = []
@@ -126,26 +127,71 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var showPaywall = false
     @State private var settings = Settings.load()
+    @State private var directions: Set<String> = []
+    @State private var copiedID: UUID?
+
+    /// App 端自己的一份方向常量，与键盘里的那份互不影响。
+    private static let directionOptions = [
+        "推进邀约", "试探态度", "拉长聊天", "收尾结束", "更撩一点",
+        "更稳一点", "安慰对方", "幽默一点", "不提感情", "给台阶"
+    ]
+
+    private var trimmedInput: String {
+        input.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canGenerate: Bool { !trimmedInput.isEmpty && !isLoading }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    statusCard
-                    editorCard
-                    if !errorText.isEmpty { errorCard }
-                    if !read.isEmpty { readCard }
-                    if !options.isEmpty { optionsList }
-                    guideCard
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("把最近几条粘进来，军师给你三条能直接发出去的话。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 2)
+
+                    inputCard
+                    directionChips
+                    extraField
+
+                    if !errorText.isEmpty {
+                        Text(errorText)
+                            .font(.footnote)
+                            .foregroundStyle(Color(uiColor: .systemRed))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 16)
+                    }
+
+                    primaryButton
+
+                    if !options.isEmpty { replyCard }
+
+                    subscriptionRow
+
+                    Text("话术语言自动跟着对方走：对方用英文，就用英文回。聊天内容不落库、不用于训练。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 16)
                 }
-                .padding(16)
+                .padding(.bottom, 32)
             }
             .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("狗头军师")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("军师")
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("设置") { showSettings = true }
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 17, weight: .regular))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
                 }
             }
             .sheet(isPresented: $showSettings) {
@@ -162,174 +208,331 @@ struct ContentView: View {
             }
             .task { await store.bootstrap() }
         }
+        .tint(Color.accentColor)
     }
 
-    // MARK: 订阅状态
+    // MARK: 输入卡
 
-    private var statusCard: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(store.entitled ? "已订阅" : "免费版")
+    @ViewBuilder
+    private var inputCard: some View {
+        if trimmedInput.isEmpty {
+            emptyInputCard
+        } else {
+            filledInputCard
+        }
+    }
+
+    private var emptyInputCard: some View {
+        Button {
+            pasteFromClipboard()
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: "doc.on.clipboard")
+                    .font(.system(size: 30, weight: .light))
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                Text("长按粘贴聊天记录")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(store.entitled ? .teal : .primary)
-                Text(statusDetail)
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary)
-            }
-            Spacer()
-            if !store.entitled {
-                Button("订阅") { showPaywall = true }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(Color.teal)
-                    .cornerRadius(9)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(14)
-    }
-
-    private var statusDetail: String {
-        if store.entitled { return "无限次 · 键盘里直接用" }
-        if let left = store.freeLeft {
-            return left > 0 ? "还剩 \(left) 次免费" : "免费次数已用完"
-        }
-        return "每人 \(RemoteConfig.freeUses) 次免费"
-    }
-
-    // MARK: 输入
-
-    private var editorCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("粘贴聊天记录")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.secondary)
-
-            TextEditor(text: $input)
-                .frame(minHeight: 150)
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                .cornerRadius(10)
-
-            TextField("这次想往哪走（可选，例：推进邀约 / 更稳一点）", text: $extra)
-                .font(.system(size: 13))
-                .padding(10)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                .cornerRadius(10)
-
-            Button {
-                if let clip = UIPasteboard.general.string { input = clip }
-            } label: {
-                Label("从剪贴板粘贴", systemImage: "doc.on.clipboard")
+                    .foregroundStyle(Color(uiColor: .label))
+                Text("在聊天里选中几条复制，回到这里点一下")
                     .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
-            .foregroundColor(.teal)
-
-            Button(action: generate) {
-                HStack(spacing: 8) {
-                    Spacer()
-                    if isLoading { ProgressView().tint(.white) }
-                    Text(isLoading ? "生成中…" : "生成 3 条回复")
-                        .font(.system(size: 16, weight: .semibold))
-                    Spacer()
-                }
-                .padding(.vertical, 13)
-                .background(Color.teal)
-                .foregroundColor(.white)
-                .cornerRadius(12)
-            }
-            .disabled(isLoading)
-
-            Text("一行一条。「我：」开头算你，「TA：」或任意名字开头算对方；没标记就按上一行推断。话术语言自动跟随对方。")
-                .font(.system(size: 11))
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity, minHeight: 118)
+            .contentShape(Rectangle())
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(14)
+        .buttonStyle(.plain)
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
     }
 
-    private var errorCard: some View {
-        Text(errorText)
-            .font(.system(size: 13))
-            .foregroundColor(.red)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(12)
+    private var filledInputCard: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 6) {
+                ForEach(bubbles.indices, id: \.self) { index in
+                    let bubble = bubbles[index]
+                    HStack(spacing: 0) {
+                        if bubble.mine { Spacer(minLength: 0) }
+                        Text(bubble.text)
+                            .font(.system(size: 16))
+                            .foregroundStyle(bubble.mine ? Color.white : Color(uiColor: .label))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            // 先限宽再补内边距，气泡才不会超过 80%
+                            .frame(maxWidth: 256, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(bubble.mine ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
+                                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        if !bubble.mine { Spacer(minLength: 0) }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.red.opacity(0.08))
-            .cornerRadius(12)
+
+            Rectangle()
+                .fill(Color(uiColor: .separator))
+                .frame(height: 0.5)
+                .padding(.leading, 16)
+
+            HStack(spacing: 20) {
+                Button("重新粘贴") { pasteFromClipboard() }
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.accentColor)
+                Button("清空") { clearInput() }
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.accentColor)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
     }
 
-    private var readCard: some View {
-        Text(read)
-            .font(.system(size: 14))
-            .foregroundColor(.teal)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.teal.opacity(0.1))
-            .cornerRadius(12)
+    /// 气泡只取最后 6 条，避免卡片无限变高。
+    private var bubbles: [(mine: Bool, text: String)] {
+        let lines = ChatParser.normalize(trimmedInput)
+            .components(separatedBy: "\n")
+            .filter { !$0.isEmpty }
+        let mapped = lines.map { line -> (mine: Bool, text: String) in
+            if line.hasPrefix("我：") { return (true, String(line.dropFirst(2))) }
+            if line.hasPrefix("TA：") { return (false, String(line.dropFirst(3))) }
+            return (false, line)
+        }
+        return Array(mapped.suffix(6))
     }
 
-    private var optionsList: some View {
-        VStack(spacing: 10) {
-            ForEach(options) { option in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(option.tag)
-                            .font(.system(size: 11, weight: .bold))
+    // MARK: 方向 chips
+
+    private var directionChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Self.directionOptions, id: \.self) { item in
+                    let on = directions.contains(item)
+                    Button {
+                        toggleDirection(item)
+                    } label: {
+                        Text(item)
+                            .font(.system(size: 14, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on ? Color.white : Color(uiColor: .label))
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(on ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
+                                        in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 2)
+        }
+    }
+
+    // MARK: 这次要求
+
+    private var extraField: some View {
+        TextField("这次想往哪走（可选）", text: $extra)
+            .font(.system(size: 17))
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.done)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 16)
+    }
+
+    // MARK: 主按钮
+
+    private var primaryButton: some View {
+        Button(action: generate) {
+            HStack(spacing: 8) {
+                if isLoading {
+                    ProgressView()
+                        .tint(.white)
+                        .scaleEffect(0.8)
+                }
+                Text(primaryTitle)
+                    .font(.system(size: 17, weight: .semibold))
+            }
+            .foregroundStyle(canGenerate || isLoading ? Color.white : Color(uiColor: .systemGray2))
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(canGenerate || isLoading ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .disabled(!canGenerate)
+        .padding(.horizontal, 16)
+    }
+
+    private var primaryTitle: String {
+        if isLoading { return "正在生成" }
+        if trimmedInput.isEmpty { return "先粘贴聊天记录" }
+        return options.isEmpty ? "让军师想想" : "换一批"
+    }
+
+    // MARK: 结果卡
+
+    private var replyCard: some View {
+        VStack(spacing: 0) {
+            ForEach(options.indices, id: \.self) { index in
+                let option = options[index]
+                Button {
+                    copy(option)
+                } label: {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(badgeText(index: index, option: option))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(Color.teal.opacity(0.15))
-                            .foregroundColor(.teal)
-                            .cornerRadius(5)
-                        Spacer()
-                        Button {
-                            UIPasteboard.general.string = option.text
-                        } label: {
-                            Label("复制", systemImage: "doc.on.doc")
-                                .font(.system(size: 12))
+                            .background(Color.accentColor.opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+
+                        Text(option.text)
+                            .font(.system(size: 17))
+                            .foregroundStyle(Color(uiColor: .label))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        HStack(spacing: 6) {
+                            Spacer(minLength: 0)
+                            Text(copiedID == option.id ? "已复制 ✓" : "复制")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color.accentColor)
                         }
-                        .foregroundColor(.teal)
                     }
-                    Text(option.text)
-                        .font(.system(size: 16))
-                        .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .padding(13)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                .cornerRadius(14)
+                .buttonStyle(.plain)
+
+                if index < options.count - 1 {
+                    Rectangle()
+                        .fill(Color(uiColor: .separator))
+                        .frame(height: 0.5)
+                        .padding(.leading, 16)
+                }
             }
         }
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
     }
 
-    private var guideCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("在聊天 App 里怎么用")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.secondary)
-            Text("1. 设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → 选「军师」\n2. 点「军师」→ 打开「允许完全访问」（联网必需）\n3. 聊天时长按对方消息 → 复制\n4. 打开输入框 → 切到「军师」键盘 → 点「军师」\n5. 点一条话术，直接插进输入框")
-                .font(.system(size: 13))
-                .foregroundColor(.primary)
-                .fixedSize(horizontal: false, vertical: true)
+    /// 第一行固定打「最稳」，其余用模型给的标签。
+    private func badgeText(index: Int, option: ReplyOption) -> String {
+        if index == 0 { return "最稳" }
+        let tag = option.tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        return tag.isEmpty ? "备选" : tag
+    }
+
+    // MARK: 订阅行
+
+    private var subscriptionRow: some View {
+        Button {
+            showPaywall = true
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(subscriptionTitle)
+                        .font(.system(size: 17))
+                        .foregroundStyle(Color(uiColor: .label))
+                    Text(subscriptionDetail)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(14)
+        .buttonStyle(.plain)
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
+    }
+
+    private var subscriptionTitle: String {
+        if store.entitled { return "已订阅 · 不限次数" }
+        if let left = store.freeLeft {
+            return left > 0 ? "免费版 · 还剩 \(left) 次" : "免费版 · 次数已用完"
+        }
+        return "免费版 · 还剩 \(RemoteConfig.freeUses) 次"
+    }
+
+    private var subscriptionDetail: String {
+        store.entitled ? "键盘里直接用，不限次数" : "订阅后不限次数，键盘里直接用"
+    }
+
+    // MARK: 交互
+
+    private func pasteFromClipboard() {
+        guard let clip = UIPasteboard.general.string,
+              !clip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            errorText = "剪贴板是空的：先去聊天里长按一条消息 → 复制"
+            return
+        }
+        input = clip
+        errorText = ""
+        options = []
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    private func clearInput() {
+        input = ""
+        options = []
+        read = ""
+        errorText = ""
+        copiedID = nil
+    }
+
+    private func toggleDirection(_ item: String) {
+        if directions.contains(item) {
+            directions.remove(item)
+        } else {
+            directions.insert(item)
+        }
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    private func copy(_ option: ReplyOption) {
+        UIPasteboard.general.string = option.text
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.easeInOut(duration: 0.12)) { copiedID = option.id }
+        Task {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            await MainActor.run {
+                if copiedID == option.id {
+                    withAnimation(.easeInOut(duration: 0.12)) { copiedID = nil }
+                }
+            }
+        }
     }
 
     // MARK: 逻辑
 
     private func generate() {
-        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = trimmedInput
         guard !raw.isEmpty else {
             errorText = "先粘贴聊天记录"
             return
@@ -338,8 +541,15 @@ struct ContentView: View {
         errorText = ""
         read = ""
         options = []
+        copiedID = nil
+
         let conversation = ChatParser.normalize(raw)
-        let want = extra
+        // extra 原样透传；方向上再补一句，二者一起交给模型
+        var want = extra.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !directions.isEmpty {
+            let head = want.isEmpty ? "" : want + "。"
+            want = head + "用户这次希望的方向：" + directions.sorted().joined(separator: "、")
+        }
 
         Task {
             do {
@@ -366,6 +576,15 @@ struct ContentView: View {
     }
 }
 
+/// 主按钮按下缩到 0.96，80ms 内回来。
+private struct PrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
+
 // MARK: - 付费墙
 
 struct PaywallView: View {
@@ -375,52 +594,63 @@ struct PaywallView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("开通无限次")
                             .font(.system(size: 22, weight: .bold))
                         Text("键盘里直接出话术，不再有次数限制。")
-                            .font(.system(size: 14))
-                            .foregroundColor(.secondary)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
+                    .padding(.horizontal, 16)
 
                     if store.products.isEmpty {
                         Text("商品加载中…如果一直转圈，检查网络后重开这个页面。")
-                            .font(.system(size: 13))
-                            .foregroundColor(.secondary)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 16)
                     }
 
-                    if let weekly = store.weekly {
-                        productCard(weekly, title: "按周订阅", badge: "3 天免费试用", highlight: true)
+                    VStack(spacing: 0) {
+                        if let weekly = store.weekly {
+                            productRow(weekly, title: "按周订阅", badge: "3 天免费试用")
+                            Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5).padding(.leading, 16)
+                        }
+                        if let yearly = store.yearly {
+                            productRow(yearly, title: "按年订阅", badge: "最划算")
+                        }
                     }
-                    if let yearly = store.yearly {
-                        productCard(yearly, title: "按年订阅", badge: "最划算", highlight: false)
-                    }
+                    .background(Color(uiColor: .secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, 16)
 
-                    Button {
-                        Task { await store.restore() }
-                    } label: {
-                        Text("恢复购买")
-                            .font(.system(size: 14))
-                            .foregroundColor(.teal)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Button {
+                            Task { await store.restore() }
+                        } label: {
+                            Text("恢复购买")
+                                .font(.system(size: 17))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        .buttonStyle(.plain)
 
-                    if !store.message.isEmpty {
-                        Text(store.message)
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
+                        if !store.message.isEmpty {
+                            Text(store.message)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Text("订阅自动续期，可随时在「设置 → Apple 账户 → 订阅」里取消。购买前不会扣费；试用结束前 24 小时内取消不会产生费用。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-
-                    Text("订阅自动续期，可随时在「设置 → Apple 账户 → 订阅」里取消。购买前不会扣费；试用结束前 24 小时内取消不会产生费用。")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
                 }
-                .padding(16)
+                .padding(.vertical, 20)
             }
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("订阅")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -429,9 +659,10 @@ struct PaywallView: View {
                 }
             }
         }
+        .tint(Color.accentColor)
     }
 
-    private func productCard(_ product: Product, title: String, badge: String, highlight: Bool) -> some View {
+    private func productRow(_ product: Product, title: String, badge: String) -> some View {
         Button {
             Task { await store.purchase(product) }
         } label: {
@@ -439,33 +670,34 @@ struct PaywallView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         Text(title)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.primary)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Color(uiColor: .label))
                         Text(badge)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.white)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(highlight ? Color.teal : Color.orange)
-                            .cornerRadius(4)
+                            .background(Color.accentColor.opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     }
-                    Text(product.subscription?.introductoryOffer != nil ? "含免费试用，之后 \(product.displayPrice)" : product.displayPrice)
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
+                    Text(product.subscription?.introductoryOffer != nil
+                         ? "含免费试用，之后 \(product.displayPrice)"
+                         : product.displayPrice)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 Text(product.displayPrice)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(.teal)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
-            .cornerRadius(14)
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(highlight ? Color.teal.opacity(0.6) : Color.clear, lineWidth: 1.5)
-            )
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(store.loading)
@@ -483,8 +715,8 @@ struct SettingsView: View {
             Form {
                 Section {
                     Text("订阅、剩余次数都在「订阅」页里看。日常使用不需要填任何 Key。")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 } header: {
                     Text("账号")
                 }
@@ -521,8 +753,8 @@ struct SettingsView: View {
 
                 Section {
                     Text("聊天内容只在你手机 → 我们的服务器 → 模型服务之间传递，不落库、不用于训练。详见隐私政策。")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 } header: {
                     Text("隐私")
                 }
@@ -537,5 +769,6 @@ struct SettingsView: View {
                 }
             }
         }
+        .tint(Color.accentColor)
     }
 }
