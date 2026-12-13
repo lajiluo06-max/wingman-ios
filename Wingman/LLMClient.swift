@@ -7,6 +7,8 @@ enum LLMError: LocalizedError {
     case emptyResponse
     case decodeFailed(String)
     case network(String)
+    /// 免费额度用完 / 订阅过期，需要去 App 内订阅
+    case subscriptionRequired(String)
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +24,8 @@ enum LLMError: LocalizedError {
             return "模型没按格式回答：" + String(v.prefix(80))
         case .network(let v):
             return "网络错误（键盘需开启「完全访问」）：" + v
+        case .subscriptionRequired(let msg):
+            return msg
         }
     }
 }
@@ -104,6 +108,11 @@ struct LLMClient {
     }
 
     func suggest(conversation: String, extra: String) async throws -> ReplyResult {
+        // 免 Key 模式：所有请求走我们自己的后端，模型成本由我们承担
+        if let backend = settings.backendURL {
+            return try await RemoteClient(baseURL: backend).suggest(conversation: conversation, extra: extra)
+        }
+
         let key = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw LLMError.noKey }
 
@@ -194,5 +203,115 @@ enum ReplyParser {
             return nil
         }
         return String(s[start...end])
+    }
+}
+
+// MARK: - 免 Key 后端客户端
+
+private struct RemoteBody: Decodable {
+    struct Item: Decodable {
+        let tag: String?
+        let text: String
+    }
+    struct Usage: Decodable {
+        let freeLeft: Int?
+        let entitled: Bool?
+        let expiresAt: String?
+    }
+    struct APIError: Decodable {
+        let code: String?
+        let message: String?
+    }
+    let read: String?
+    let options: [Item]?
+    let usage: Usage?
+    let error: APIError?
+}
+
+private struct RemoteEntitlement: Decodable {
+    let freeLeft: Int?
+    let entitled: Bool?
+    let freeUses: Int?
+}
+
+/// 走我们自己的后端：用户不需要任何 Key，成本与额度由服务端控制。
+struct RemoteClient {
+    let baseURL: URL
+
+    private func endpoint(_ path: String) -> URL {
+        baseURL.appendingPathComponent(path)
+    }
+
+    private func makeRequest(_ path: String, timeout: TimeInterval = 45) -> URLRequest {
+        var request = URLRequest(url: endpoint(path))
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(Settings.deviceId, forHTTPHeaderField: "X-Device-Id")
+        return request
+    }
+
+    func suggest(conversation: String, extra: String) async throws -> ReplyResult {
+        var request = makeRequest("v1/replies")
+        let payload: [String: Any] = ["conversation": conversation, "extra": extra]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await LLMClient.session.data(for: request)
+        } catch {
+            throw LLMError.network(error.localizedDescription)
+        }
+
+        let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+        let decoded = try? JSONDecoder().decode(RemoteBody.self, from: data)
+
+        if code == 402 || decoded?.error?.code == "subscription_required" {
+            throw LLMError.subscriptionRequired("免费次数用完了：打开「军师」App 订阅后继续用")
+        }
+        if code == 429 {
+            throw LLMError.subscriptionRequired("今天用得有点多了，明天再来")
+        }
+        guard (200..<300).contains(code) else {
+            let message = decoded?.error?.message ?? "服务暂时不可用（\(code)）"
+            throw LLMError.http(code, message)
+        }
+        guard let body = decoded, let rawOptions = body.options, !rawOptions.isEmpty else {
+            throw LLMError.emptyResponse
+        }
+
+        let options = rawOptions.prefix(3).map { ReplyOption(tag: $0.tag ?? "", text: $0.text) }
+        return ReplyResult(read: body.read ?? "", options: Array(options))
+    }
+
+    /// 订阅完成后上报交易，让服务端记账
+    func verifyPurchase(transactionId: String, productId: String, expiresAt: Date?) async throws {
+        var request = makeRequest("v1/iap/verify", timeout: 30)
+        var payload: [String: Any] = ["transactionId": transactionId, "productId": productId]
+        if let expiresAt {
+            payload["expiresAt"] = ISO8601DateFormatter().string(from: expiresAt)
+        }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        let (data, response) = try await LLMClient.session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard (200..<300).contains(code) else {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            throw LLMError.http(code, text)
+        }
+    }
+
+    /// 查询剩余免费次数 / 订阅状态
+    func entitlement() async throws -> (freeLeft: Int, entitled: Bool) {
+        var request = URLRequest(url: endpoint("v1/entitlement"))
+        request.httpMethod = "GET"
+        request.timeoutInterval = 20
+        request.setValue(Settings.deviceId, forHTTPHeaderField: "X-Device-Id")
+        let (data, response) = try await LLMClient.session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw LLMError.http((response as? HTTPURLResponse)?.statusCode ?? -1, "")
+        }
+        let body = try JSONDecoder().decode(RemoteEntitlement.self, from: data)
+        return (body.freeLeft ?? 0, body.entitled ?? false)
     }
 }
