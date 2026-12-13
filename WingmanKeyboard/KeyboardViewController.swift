@@ -30,6 +30,9 @@ final class KeyboardViewController: UIInputViewController {
             readClipboard: {
                 UIPasteboard.general.string
             },
+            readClipboardImage: {
+                UIPasteboard.general.image
+            },
             hasFullAccess: { [weak self] in
                 self?.hasFullAccess ?? false
             }
