@@ -179,10 +179,16 @@ struct LLMClient {
 
         var (data, http) = try await send(makeBody(withImages: true))
 
-        // 换成了不支持看图的模型（比如 deepseek-v4-pro）时，退回纯文本再试一次，
-        // 靠截图里 OCR 出来的文字继续工作，而不是直接报错。
+        // 换成了不支持看图的模型（比如 deepseek-v4-pro）时会返回 400。
+        // 手里还有文字才值得退回纯文本重试；纯截图重试只会拿到胡话，直接说清原因。
         if http.statusCode == 400, !images.isEmpty {
-            (data, http) = try await send(makeBody(withImages: false))
+            let hasText = !conversation.contains("以截图形式附在下面")
+                && conversation.trimmingCharacters(in: .whitespacesAndNewlines).count > 12
+            if hasText {
+                (data, http) = try await send(makeBody(withImages: false))
+            } else {
+                throw LLMError.network("当前模型看不了图，把模型换成 deepseek-flash")
+            }
         }
 
         guard (200..<300).contains(http.statusCode) else {
