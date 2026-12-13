@@ -28,6 +28,7 @@ struct KeyboardRootView: View {
     @State private var keyDraft = ""
     @State private var baseDraft = ""
     @State private var modelDraft = ""
+    @State private var serverDraft = ""
     @State private var appeared = true
     @State private var breathing = false
     @State private var freeLeft: Int?
@@ -123,8 +124,8 @@ struct KeyboardRootView: View {
         if entitled { return "已订阅" }
         if !fullAccess { return "未开完全访问" }
         if let left = freeLeft { return "免费 \(left) 次" }
-        let config = Settings.load()
-        return config.useBackend ? "免费 \(RemoteConfig.freeUses) 次" : "自带 Key"
+        // 拉不到额度就说未知，不编一个「还剩 5 次」
+        return Settings.load().useBackend ? "次数未知" : "自带 Key"
     }
 
     // MARK: - 候选区 168
@@ -379,20 +380,34 @@ struct KeyboardRootView: View {
     private var settingsPanel: some View {
         ScrollView {
             VStack(spacing: 6) {
-                field("API Key", text: $keyDraft)
+                // 服务器地址必须是键盘自己能改的，否则永远请求占位域名，次数也就对不上 App
+                field("服务器地址（留空=自带 Key）", text: $serverDraft)
+                field("API Key（自带 Key 模式才用）", text: $keyDraft)
                 field("Base URL", text: $baseDraft)
                 field("模型", text: $modelDraft)
 
                 Button {
-                    importFromClipboard()
+                    importKeyFromClipboard()
                 } label: {
-                    Text("从剪贴板读入（Key 或 URL，自动保存）")
+                    Text("📋 从剪贴板读入 Key（自动保存）")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
                         .frame(maxWidth: .infinity)
                         .frame(height: 30)
                         .background(Color(uiColor: .tertiarySystemFill),
                                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    importServerFromClipboard()
+                } label: {
+                    Text("读入服务器地址（⌨ 剪贴板里的 http 链接）")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
@@ -416,6 +431,14 @@ struct KeyboardRootView: View {
                     .foregroundStyle(Color(uiColor: .secondaryLabel))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+
+                Text(Settings.deviceIdAvailable
+                     ? "设备标识：\(Settings.deviceIdShort)"
+                     : "设备标识：未取到")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .textSelection(.enabled)
 
                 if !errorText.isEmpty {
                     Text(errorText)
@@ -606,16 +629,24 @@ struct KeyboardRootView: View {
         keyDraft = current.apiKey
         baseDraft = current.baseURL
         modelDraft = current.model
+        serverDraft = current.serverURL ?? ""
     }
 
     private func refreshQuota() {
-        guard let url = Settings.load().backendURL else { return }
+        guard let url = Settings.load().backendURL else {
+            // 自带 Key 模式没有服务端额度，别留一个旧数字误导人
+            freeLeft = nil
+            entitled = false
+            return
+        }
         Task {
             if let snapshot = try? await RemoteClient(baseURL: url).entitlement() {
                 await MainActor.run {
                     entitled = snapshot.entitled
                     freeLeft = snapshot.freeLeft
                 }
+            } else {
+                await MainActor.run { freeLeft = nil }
             }
         }
     }
@@ -625,6 +656,7 @@ struct KeyboardRootView: View {
         keyDraft = current.apiKey
         baseDraft = current.baseURL
         modelDraft = current.model
+        serverDraft = current.serverURL ?? ""
         errorText = ""
         probeText = ""
         showManual = false
@@ -637,39 +669,59 @@ struct KeyboardRootView: View {
         let key = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let base = baseDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let model = modelDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let server = serverDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         config.apiKey = key
         config.baseURL = base.isEmpty ? "https://api.deepseek.com/v1" : base
         config.model = model.isEmpty ? "deepseek-chat" : model
+        // 清空 = 退回自带 Key 直连模式，这是有意为之
+        config.serverURL = server.isEmpty ? nil : server
         config.save()
         showSettings = false
+        refreshQuota()
     }
 
     /// 键盘扩展内 TextField 常常调不起输入法，用剪贴板当传输通道最可靠。
-    private func importFromClipboard() {
+    /// 入口一：只收 API Key（http 是地址，不是 Key）。
+    private func importKeyFromClipboard() {
         fullAccess = hasFullAccess()
         let text = (readClipboard() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             errorText = "剪贴板是空的。先到「军师」App → 设置 → 填 Key → 复制 Key 到剪贴板"
-            showSettings = false
+            return
+        }
+        guard !text.lowercased().hasPrefix("http") else {
+            errorText = "剪贴板是地址不是 Key：点下面「读入服务器地址」"
+            return
+        }
+        guard !text.contains("/"), !text.contains(" ") else {
+            errorText = "剪贴板内容不像 Key：\(text.prefix(24))"
             return
         }
         var config = Settings.load()
-        if text.lowercased().hasPrefix("http") {
-            config.baseURL = text
-        } else if text.contains("/") || text.contains(" ") {
-            errorText = "剪贴板内容不像 Key：\(text.prefix(24))"
-            showSettings = false
-            return
-        } else {
-            config.apiKey = text
-        }
+        config.apiKey = text
         config.save()
-        keyDraft = config.apiKey
-        baseDraft = config.baseURL
-        modelDraft = config.model
+        keyDraft = text
         errorText = ""
         options = []
         showSettings = false
+    }
+
+    /// 入口二：只收服务器地址（写 serverDraft 与 serverURL，清空则退回自带 Key）。
+    private func importServerFromClipboard() {
+        fullAccess = hasFullAccess()
+        let text = (readClipboard() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.lowercased().hasPrefix("http"), URL(string: text) != nil else {
+            errorText = "剪贴板里没有 http 开头的服务器地址"
+            return
+        }
+        serverDraft = text
+        var config = Settings.load()
+        config.serverURL = text
+        config.save()
+        errorText = ""
+        options = []
+        showSettings = false
+        refreshQuota()
     }
 
     private func runProbe() {
