@@ -17,7 +17,11 @@ struct Settings: Codable, Equatable {
     /// 自带 Key 模式（开发者 / 自用）。上架版留空。
     var apiKey: String = ""
     var baseURL: String = "https://api.deepseek.com/v1"
-    var model: String = "deepseek-chat"
+    /// DeepSeek-V4.1-Flash 的 API 模型名就是 deepseek-flash（不是 "DeepSeek-V4.1-Flash"）
+    var model: String = "deepseek-flash"
+    /// 深度思考：更准但更慢，键盘里默认关。
+    /// 用 Optional 是为了让老配置（没有这个字段）也能解码，不会整份设置回退成默认值、把 Key 丢掉。
+    var deepThinking: Bool?
     /// 有值 = 走后端订阅模式（免 Key）；nil = 走自带 Key 模式。
     /// 老版本存下来的配置里没有这个字段，解码为 nil，正好保持原行为。
     var serverURL: String? = RemoteConfig.baseURL
@@ -89,6 +93,15 @@ struct Settings: Codable, Equatable {
             value.serverURL = nil
         }
 
+        // deepseek-chat / deepseek-reasoner 已于 2026-07-24 下线，旧配置自动切到 deepseek-flash
+        let retiredModels = ["deepseek-chat", "deepseek-reasoner",
+                             "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]
+        let currentModel = value.model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if retiredModels.contains(currentModel) {
+            value.model = "deepseek-flash"
+            value.save()
+        }
+
         // v15 一次性迁移：老版本里 serverURL 常被存成空串或占位域名，
         // 那样新内置地址永远不生效，键盘会一直报网络错误。只在首次运行时改一次。
         // 内置地址为空时（默认自带 Key）不做迁移，免得把用户填的地址清掉。
@@ -120,6 +133,8 @@ struct DraftLine: Codable, Identifiable, Equatable {
     var mine = false
     /// 是不是从图片里认出来的（界面上打个图标）
     var image = false
+    /// 有值 = 这一条代表一张附带的原图（文件名），文字部分不进对话正文，图片单独发给模型
+    var imageFile: String?
 }
 
 enum DraftStore {
@@ -141,6 +156,7 @@ enum DraftStore {
 
     static func clear() {
         Settings.store.removeObject(forKey: key)
+        ImageStore.clear()
     }
 
     /// 剪贴板文本洗一遍：去掉首尾空白、压掉多余空行、截断超长内容
@@ -151,5 +167,57 @@ enum DraftStore {
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
         return String(collapsed.prefix(maxCharsPerLine))
+    }
+}
+
+// MARK: - 截图文件存储
+
+/// 图片不进 UserDefaults（太大），存成 JPEG 文件，草稿里只记文件名。
+enum ImageStore {
+    private static var directory: URL {
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("wingman-images", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir
+    }
+
+    /// 存一张图，返回文件名。长边压到 1400：模型端本来就会缩到约 1300×1300、最多算 1024 token，再大没意义。
+    static func save(_ image: UIImage, maxDimension: CGFloat = 1400, quality: CGFloat = 0.7) -> String? {
+        guard let data = jpegData(image, maxDimension: maxDimension, quality: quality) else { return nil }
+        let name = UUID().uuidString + ".jpg"
+        do {
+            try data.write(to: directory.appendingPathComponent(name), options: .atomic)
+        } catch {
+            return nil
+        }
+        return name
+    }
+
+    static func data(named name: String) -> Data? {
+        try? Data(contentsOf: directory.appendingPathComponent(name))
+    }
+
+    static func delete(named name: String) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+    }
+
+    static func clear() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private static func jpegData(_ image: UIImage, maxDimension: CGFloat, quality: CGFloat) -> Data? {
+        let size = image.size
+        let longest = max(size.width, size.height)
+        guard longest > 0 else { return nil }
+        let ratio = min(1, maxDimension / longest)
+        let target = CGSize(width: size.width * ratio, height: size.height * ratio)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let scaled = UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+        return scaled.jpegData(compressionQuality: quality)
     }
 }
