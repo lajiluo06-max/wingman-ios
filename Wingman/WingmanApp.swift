@@ -252,7 +252,7 @@ struct ContentView: View {
                 Text("长按粘贴聊天记录")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color(uiColor: .label))
-                Text("在聊天里选中几条复制，回到这里点一下")
+                Text("先点一下贴进来，多条用「追加一条」")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -300,8 +300,11 @@ struct ContentView: View {
                 .frame(height: 0.5)
                 .padding(.leading, 16)
 
-            HStack(spacing: 20) {
+            HStack(spacing: 18) {
                 Button("重新粘贴") { pasteFromClipboard() }
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.accentColor)
+                Button("追加一条") { appendFromClipboard() }
                     .font(.system(size: 15))
                     .foregroundStyle(Color.accentColor)
                 Button("清空") { clearInput() }
@@ -525,6 +528,20 @@ struct ContentView: View {
             return
         }
         input = clip
+        errorText = ""
+        options = []
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    /// 追加而不是覆盖：剪贴板一次只能装一条，多复制几次就能凑出完整上下文
+    private func appendFromClipboard() {
+        guard let clip = UIPasteboard.general.string,
+              !clip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            errorText = "剪贴板是空的：先去聊天里长按一条消息 → 复制"
+            return
+        }
+        let base = trimmedInput
+        input = base.isEmpty ? clip : base + "\n" + clip
         errorText = ""
         options = []
         UISelectionFeedbackGenerator().selectionChanged()
