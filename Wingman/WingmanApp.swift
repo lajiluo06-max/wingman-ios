@@ -1,4 +1,5 @@
 import SwiftUI
+import Photos
 import UIKit
 import StoreKit
 
@@ -759,6 +760,19 @@ struct SettingsView: View {
     @Binding var settings: Settings
     @Environment(\.dismiss) private var dismiss
     @State private var copiedServer = false
+    /// 相册权限：键盘靠它直接读刚截的图
+    @State private var photoStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+
+    private var photoStatusText: String {
+        switch photoStatus {
+        case .authorized: return "已允许"
+        case .limited: return "已允许（部分照片）"
+        case .denied: return "已拒绝"
+        case .restricted: return "受限"
+        case .notDetermined: return "未设置"
+        @unknown default: return "未设置"
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -834,6 +848,27 @@ struct SettingsView: View {
                     Text("高级：自带 Key（自用 / 离线部署）")
                 } footer: {
                     Text("默认模型 deepseek-flash（DeepSeek-V4.1-Flash），能看图。深度思考打开后会先推理再回答，质量更好但要多等几秒。")
+                }
+
+                Section {
+                    Button {
+                        Task {
+                            let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+                            photoStatus = status
+                        }
+                    } label: {
+                        HStack {
+                            Text("允许读取相册")
+                                .foregroundStyle(Color(uiColor: .label))
+                            Spacer()
+                            Text(photoStatusText)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("截图直读")
+                } footer: {
+                    Text("授权后，键盘会直接读你刚截的聊天截图：截完切到军师键盘就自动出话术，不用再手动拷贝。")
                 }
 
                 Section {
