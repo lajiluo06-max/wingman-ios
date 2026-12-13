@@ -4,8 +4,8 @@ import UIKit
 /// 上架相关常量：换服务器 / 产品 ID 只改这里。
 enum RemoteConfig {
     /// 后端地址（免 Key 模式）。必须 HTTPS。
-    /// 现在是临时隧道地址，重启隧道后域名会变——变了下发新版或让用户在设置里改。
-    static let baseURL = "https://5bc52aceaae3ce.app.lhr.life"
+    /// 现在是临时隧道地址，隧道重连后域名会变——变了就在设置里改，或下发新版。
+    static let baseURL = "https://925552a83877f706-39-182-243-93.serveousercontent.com"
     static let weeklyProductID = "com.yourname.wingman.weekly"
     static let yearlyProductID = "com.yourname.wingman.yearly"
     /// 免费次数，仅用于本地文案展示；真实额度由服务端说了算。
