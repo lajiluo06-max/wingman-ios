@@ -118,12 +118,14 @@ struct DraftLine: Codable, Identifiable, Equatable {
     var text: String
     /// 这条是我说的还是对方说的，默认对方；点一下可切换
     var mine = false
+    /// 是不是从图片里认出来的（界面上打个图标）
+    var image = false
 }
 
 enum DraftStore {
     private static let key = "wingman.draft"
-    /// 上限：太多条既超出模型上下文，也没必要
-    static let maxCount = 12
+    /// 上限：一张截图可能一次带进七八条，所以给宽一点
+    static let maxCount = 20
     static let maxCharsPerLine = 300
 
     static func load() -> [DraftLine] {
