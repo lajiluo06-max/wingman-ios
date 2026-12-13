@@ -38,6 +38,9 @@ final class KeyboardViewController: UIInputViewController {
         let controller = UIHostingController(rootView: root)
         controller.view.translatesAutoresizingMaskIntoConstraints = false
         controller.view.backgroundColor = .clear
+        // 268pt 是硬约束，多出来的部分宁可裁掉也不要抖动
+        controller.view.clipsToBounds = true
+        view.clipsToBounds = true
         addChild(controller)
         view.addSubview(controller.view)
         NSLayoutConstraint.activate([
