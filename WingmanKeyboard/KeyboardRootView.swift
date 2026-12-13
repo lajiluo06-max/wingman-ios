@@ -176,6 +176,32 @@ struct KeyboardRootView: View {
             textField("API Key", text: $keyDraft)
             textField("Base URL", text: $baseDraft)
             textField("模型", text: $modelDraft)
+
+            Button { importFromClipboard() } label: {
+                Text("📋 从剪贴板读入（Key 或 URL，自动保存）")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(Color.orange)
+                    .cornerRadius(8)
+            }
+            .buttonStyle(.plain)
+
+            Text("键盘里可能打不了字 → 用上面这招：在「军师」App 里点「复制 Key 到剪贴板」，再点这里。")
+                .font(.system(size: 10.5))
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !errorText.isEmpty {
+                Text(errorText)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.red)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             HStack(spacing: 10) {
                 Button("取消") { showSettings = false }
                     .font(.system(size: 14))
@@ -191,6 +217,34 @@ struct KeyboardRootView: View {
             }
         }
         .padding(.top, 2)
+    }
+
+    /// 键盘扩展内 TextField 常常调不起输入法，用剪贴板当传输通道最可靠。
+    private func importFromClipboard() {
+        fullAccess = hasFullAccess()
+        let text = (readClipboard() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            errorText = "剪贴板是空的。先到「军师」App → 设置 → 填 Key → 复制 Key 到剪贴板"
+            showSettings = false
+            return
+        }
+        var config = Settings.load()
+        if text.lowercased().hasPrefix("http") {
+            config.baseURL = text
+        } else if text.contains("/") || text.contains(" ") {
+            errorText = "剪贴板内容不像 Key：\(text.prefix(24))"
+            showSettings = false
+            return
+        } else {
+            config.apiKey = text
+        }
+        config.save()
+        keyDraft = config.apiKey
+        baseDraft = config.baseURL
+        modelDraft = config.model
+        errorText = ""
+        options = []
+        showSettings = false
     }
 
     private func textField(_ placeholder: String, text: Binding<String>) -> some View {
