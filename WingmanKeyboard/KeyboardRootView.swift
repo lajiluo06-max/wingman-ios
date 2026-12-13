@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Combine
 
 /// 键盘面板：390 × 268。高度算式 8 + 22 + 6 + 168 + 6 + 42 + 16 = 268。
 struct KeyboardRootView: View {
@@ -31,6 +32,7 @@ struct KeyboardRootView: View {
     @State private var modelDraft = ""
     @State private var serverDraft = ""
     @State private var deepThinkDraft = false
+    @State private var autoShotDraft = true
     @State private var appeared = true
     @State private var breathing = false
     @State private var freeLeft: Int?
@@ -111,6 +113,15 @@ struct KeyboardRootView: View {
             draft = DraftStore.load()
             loadDrafts()
             refreshQuota()
+            autoPickScreenshot()
+        }
+        // 键盘每次弹出都看一眼剪贴板
+        .onReceive(NotificationCenter.default.publisher(for: .wingmanDidAppear)) { _ in
+            autoPickScreenshot()
+        }
+        // 键盘已经开着的时候截的图（轻点背面 / 快捷指令），剪贴板一变就接住
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
+            autoPickScreenshot()
         }
     }
 
@@ -215,10 +226,10 @@ struct KeyboardRootView: View {
                     Image(systemName: "doc.on.clipboard")
                         .font(.system(size: 22, weight: .light))
                         .foregroundStyle(Color(uiColor: .tertiaryLabel))
-                    Text(fullAccess ? "复制消息或截屏，点下面收集" : "先打开「允许完全访问」")
+                    Text(fullAccess ? "截屏后长按左下缩略图「拷贝」" : "先打开「允许完全访问」")
                         .font(.system(size: 13))
                         .foregroundStyle(Color(uiColor: .secondaryLabel))
-                    Text("可连续收，截图原样给模型看")
+                    Text(autoShotDraft ? "切到键盘就自动出话术" : "再点下面「收集剪贴板内容」")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Color(uiColor: .secondaryLabel))
                 }
@@ -590,6 +601,34 @@ struct KeyboardRootView: View {
                 }
                 .buttonStyle(.plain)
 
+                // 切到键盘就自动读新截图：省掉「打开面板 → 收集 → 生成」三步
+                Button {
+                    autoShotDraft.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("自动读截图")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color(uiColor: .label))
+                        Text(autoShotDraft ? "开 · 切过来直接出话术" : "关 · 手动收集")
+                            .font(.system(size: 11))
+                            .foregroundStyle(autoShotDraft
+                                             ? Color.accentColor
+                                             : Color(uiColor: .secondaryLabel))
+                        Spacer(minLength: 0)
+                        Image(systemName: autoShotDraft ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(autoShotDraft
+                                             ? Color.accentColor
+                                             : Color(uiColor: .tertiaryLabel))
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .background(Color(uiColor: .tertiarySystemFill),
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
                 Button {
                     importKeyFromClipboard()
                 } label: {
@@ -862,6 +901,7 @@ struct KeyboardRootView: View {
         modelDraft = current.model
         serverDraft = current.serverURL ?? ""
         deepThinkDraft = current.deepThinking ?? false
+        autoShotDraft = current.autoShotOn
     }
 
     private func refreshQuota() {
@@ -890,6 +930,7 @@ struct KeyboardRootView: View {
         modelDraft = current.model
         serverDraft = current.serverURL ?? ""
         deepThinkDraft = current.deepThinking ?? false
+        autoShotDraft = current.autoShotOn
         errorText = ""
         probeText = ""
         showManual = false
@@ -907,6 +948,7 @@ struct KeyboardRootView: View {
         config.baseURL = base.isEmpty ? "https://api.deepseek.com/v1" : base
         config.model = model.isEmpty ? "deepseek-flash" : model
         config.deepThinking = deepThinkDraft
+        config.autoShot = autoShotDraft
         // 清空 = 退回自带 Key 直连模式，这是有意为之
         config.serverURL = server.isEmpty ? nil : server
         config.save()
@@ -1115,10 +1157,45 @@ struct KeyboardRootView: View {
         errorText = "剪贴板是空的：复制一条消息，或截屏后点「拷贝」再收"
     }
 
+    /// 切到键盘时，如果剪贴板里是一张新截图，直接收进来并开始生成。
+    /// 用户要做的只剩「截屏 → 拷贝 → 切到军师键盘」。
+    private func autoPickScreenshot() {
+        guard Settings.load().autoShotOn else { return }
+        guard hasFullAccess() else { return }
+        guard !isCollecting, !isLoading else { return }
+
+        let pasteboard = UIPasteboard.general
+        let change = pasteboard.changeCount
+        let key = "wingman.lastShotChange"
+        let store = Settings.store
+        guard store.integer(forKey: key) != change else { return }
+        store.set(change, forKey: key)
+
+        // 只自动接图片：文字可能是用户复制去别处用的，不能抢
+        guard pasteboard.hasImages, let image = pasteboard.image else { return }
+
+        // 只认「竖长条」的截图：照片（4:3 / 3:4）多半是用户要发给别人的，
+        // 自动接管会白白烧掉一次额度。比例不对就退回手动收集。
+        let size = image.size
+        guard size.width > 300, size.height / max(size.width, 1) > 1.5 else { return }
+
+        if draft.contains(where: { $0.imageFile == nil }) {
+            // 用户自己攒过文字：追加一条，不打断他的上下文，也不擅自生成
+            collectImage(image, thenGenerate: false)
+        } else {
+            // 草稿里只有旧截图：这张新截图就是新上下文，换掉旧的并直接生成
+            if !draft.isEmpty {
+                DraftStore.clear()
+                draft = []
+            }
+            collectImage(image, thenGenerate: true)
+        }
+    }
+
     /// 图片 → 原图落盘，草稿里只留一条「截图 N」。
     /// 不做端上 OCR：认错一两个字（时间、表情、断句）就会把整段意思带偏，
     /// 而模型本身能直接看图，看得比 OCR 准。所以原图直接给它。
-    private func collectImage(_ image: UIImage) {
+    private func collectImage(_ image: UIImage, thenGenerate: Bool = false) {
         isCollecting = true
         errorText = ""
         DispatchQueue.global(qos: .userInitiated).async {
@@ -1139,6 +1216,7 @@ struct KeyboardRootView: View {
                 options = []
                 errorText = ""
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                if thenGenerate { generate() }
             }
         }
     }
