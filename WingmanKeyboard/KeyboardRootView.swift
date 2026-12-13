@@ -1,5 +1,7 @@
 import SwiftUI
 import UIKit
+import Vision
+import ImageIO
 
 /// 键盘面板：390 × 268。高度算式 8 + 22 + 6 + 168 + 6 + 42 + 16 = 268。
 struct KeyboardRootView: View {
@@ -10,6 +12,7 @@ struct KeyboardRootView: View {
     let onSpace: () -> Void
     let onNextKeyboard: () -> Void
     let readClipboard: () -> String?
+    let readClipboardImage: () -> UIImage?
     let hasFullAccess: () -> Bool
 
     @Environment(\.colorScheme) private var colorScheme
@@ -37,6 +40,8 @@ struct KeyboardRootView: View {
     @State private var draft: [DraftLine] = []
     /// 刚复制过的话术，用来把图标变成对勾
     @State private var copiedText = ""
+    /// 图片识别中
+    @State private var isCollecting = false
 
     init(onInsert: @escaping (String) -> Void,
          onDelete: @escaping () -> Void,
@@ -45,6 +50,7 @@ struct KeyboardRootView: View {
          onSpace: @escaping () -> Void,
          onNextKeyboard: @escaping () -> Void,
          readClipboard: @escaping () -> String?,
+         readClipboardImage: @escaping () -> UIImage?,
          hasFullAccess: @escaping () -> Bool) {
         self.onInsert = onInsert
         self.onDelete = onDelete
@@ -53,6 +59,7 @@ struct KeyboardRootView: View {
         self.onSpace = onSpace
         self.onNextKeyboard = onNextKeyboard
         self.readClipboard = readClipboard
+        self.readClipboardImage = readClipboardImage
         self.hasFullAccess = hasFullAccess
     }
 
@@ -209,10 +216,10 @@ struct KeyboardRootView: View {
                     Image(systemName: "doc.on.clipboard")
                         .font(.system(size: 22, weight: .light))
                         .foregroundStyle(Color(uiColor: .tertiaryLabel))
-                    Text(fullAccess ? "复制对方一条消息，点下面收集" : "先打开「允许完全访问」")
+                    Text(fullAccess ? "复制消息或截屏，点下面收集" : "先打开「允许完全访问」")
                         .font(.system(size: 13))
                         .foregroundStyle(Color(uiColor: .secondaryLabel))
-                    Text("可连续收多条，再点军师")
+                    Text("可连续收，图片会自动认出文字")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Color(uiColor: .secondaryLabel))
                 }
@@ -235,19 +242,27 @@ struct KeyboardRootView: View {
                 collectFromClipboard()
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text(draft.isEmpty ? "收集剪贴板内容" : "再收一条")
+                    if isCollecting {
+                        ProgressView()
+                            .tint(.white)
+                            .scaleEffect(0.6)
+                    } else {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    Text(isCollecting ? "识别图片…"
+                         : (draft.isEmpty ? "收集剪贴板内容" : "再收一条"))
                         .font(.system(size: 13, weight: .semibold))
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 34)
-                .background(Color.accentColor,
+                .background(Color.accentColor.opacity(isCollecting ? 0.6 : 1),
                             in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(KeyPressStyle())
+            .disabled(isCollecting)
         }
         .padding(.horizontal, Metric.side)
         .padding(.vertical, 4)
@@ -266,6 +281,12 @@ struct KeyboardRootView: View {
                                 in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             }
             .buttonStyle(.plain)
+
+            if line.image {
+                Image(systemName: "photo")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+            }
 
             Text(line.text)
                 .font(.system(size: 12))
@@ -1012,32 +1033,77 @@ struct KeyboardRootView: View {
         fullAccess = hasFullAccess()
     }
 
-    /// 把剪贴板当前内容追加进草稿。同一条重复复制不会重复加入。
+    /// 把剪贴板当前内容追加进草稿。文字直接收，图片先认出文字再收。
+    /// 同一条重复复制不会重复加入。
     private func collectFromClipboard() {
         fullAccess = hasFullAccess()
         guard fullAccess else {
             errorText = "读剪贴板需要「允许完全访问」：设置>通用>键盘>键盘>军师"
             return
         }
+
         let raw = readClipboard() ?? ""
         let text = DraftStore.sanitize(raw)
-        guard !text.isEmpty else {
-            errorText = "剪贴板是空的：先在聊天里长按对方消息 → 复制"
+
+        // 文字优先：复制一条消息给的是纯文本
+        if !text.isEmpty {
+            guard !draft.contains(where: { $0.text == text }) else {
+                errorText = "这条已经在里面了，复制下一条再收"
+                return
+            }
+            guard draft.count < DraftStore.maxCount else {
+                errorText = "最多 \(DraftStore.maxCount) 条，先清空或删几条"
+                return
+            }
+            draft.append(DraftLine(text: text))
+            DraftStore.save(draft)
+            errorText = ""
+            options = []
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
             return
         }
-        guard !draft.contains(where: { $0.text == text }) else {
-            errorText = "这条已经在里面了，复制下一条再收"
+
+        // 剪贴板里是图片（截屏 → 分享 → 拷贝）
+        if let image = readClipboardImage() {
+            collectImage(image)
             return
         }
-        guard draft.count < DraftStore.maxCount else {
-            errorText = "最多 \(DraftStore.maxCount) 条，先清空或删几条"
-            return
-        }
-        draft.append(DraftLine(text: text))
-        DraftStore.save(draft)
+
+        errorText = "剪贴板是空的：复制一条消息，或截屏后点「拷贝」再收"
+    }
+
+    /// 图片 → 端上 OCR → 按左右位置判断说话人 → 逐条并入上下文。
+    /// 用系统 Vision，不花模型 token，也不需要视觉模型。
+    private func collectImage(_ image: UIImage) {
+        isCollecting = true
         errorText = ""
-        options = []
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let lines = ChatOCR.extract(from: image)
+            DispatchQueue.main.async {
+                isCollecting = false
+                guard !lines.isEmpty else {
+                    errorText = "图里没认出文字：截聊天列表比截单张图更好用"
+                    return
+                }
+                var added = 0
+                for line in lines {
+                    guard draft.count < DraftStore.maxCount else { break }
+                    guard !draft.contains(where: { $0.text == line.text }) else { continue }
+                    draft.append(DraftLine(text: line.text, mine: line.mine, image: true))
+                    added += 1
+                }
+                guard added > 0 else {
+                    errorText = "这些内容已经在上下文里了"
+                    return
+                }
+                DraftStore.save(draft)
+                options = []
+                errorText = added < lines.count
+                    ? "认出 \(lines.count) 条，收了 \(added) 条（超出上限或重复）"
+                    : ""
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+        }
     }
 
     private func toggleSpeaker(_ id: UUID) {
@@ -1059,5 +1125,134 @@ private struct KeyPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+// MARK: - 截图 OCR
+
+/// 从聊天截图里把文字按从上到下抠出来，并按左右位置猜说话人。
+/// 全部在端上跑（系统 Vision），不花模型 token，也不需要视觉模型。
+enum ChatOCR {
+    struct Line {
+        var text: String
+        var mine: Bool
+    }
+
+    static func extract(from image: UIImage) -> [Line] {
+        let prepared = downscale(image)
+        guard let cgImage = prepared.cgImage else { return [] }
+
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        request.usesLanguageCorrection = true
+
+        let handler = VNImageRequestHandler(cgImage: cgImage,
+                                            orientation: cgOrientation(prepared.imageOrientation),
+                                            options: [:])
+        do {
+            try handler.perform([request])
+        } catch {
+            return []
+        }
+        guard let observations = request.results, !observations.isEmpty else { return [] }
+
+        // 归一化坐标原点在左下角：y 越大越靠上
+        var items: [(text: String, minX: CGFloat, maxX: CGFloat, y: CGFloat)] = []
+        for observation in observations {
+            guard let candidate = observation.topCandidates(1).first else { continue }
+            let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, !isChrome(text) else { continue }
+            let box = observation.boundingBox
+            items.append((text, box.minX, box.maxX, box.midY))
+        }
+        guard !items.isEmpty else { return [] }
+        items.sort { $0.y > $1.y }
+
+        // 判断说话人：右气泡一定顶到屏幕右边（maxX 接近 1），左气泡一定贴左边。
+        // 长消息会同时满足「靠左」，所以先看右边缘；中间地带沿用上一条。
+        var sided: [(text: String, mine: Bool, y: CGFloat)] = []
+        var lastSide = false
+        for item in items {
+            let mine: Bool
+            if item.maxX > 0.86 {
+                mine = true
+            } else if item.minX < 0.22 {
+                mine = false
+            } else {
+                mine = lastSide
+            }
+            lastSide = mine
+            sided.append((item.text, mine, item.y))
+        }
+
+        // 同侧且行距很近的碎片并回一条（长消息换行会被拆成多个观察）
+        var lines: [Line] = []
+        var previousY = CGFloat.greatestFiniteMagnitude
+        for item in sided {
+            if let last = lines.last, last.mine == item.mine, previousY - item.y < 0.026 {
+                lines[lines.count - 1].text += join(last.text, item.text)
+            } else {
+                lines.append(Line(text: item.text, mine: item.mine))
+            }
+            previousY = item.y
+        }
+        return lines
+    }
+
+    /// 键盘扩展内存有限，先把长边压到 1600 再识别，速度和准确率都够
+    private static func downscale(_ image: UIImage, maxDimension: CGFloat = 1600) -> UIImage {
+        let size = image.size
+        let longest = max(size.width, size.height)
+        guard longest > maxDimension, longest > 0 else { return image }
+        let ratio = maxDimension / longest
+        let target = CGSize(width: size.width * ratio, height: size.height * ratio)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+    }
+
+    private static func join(_ left: String, _ right: String) -> String {
+        guard let tail = left.last, let head = right.first else { return right }
+        // 英文之间补空格，中文直接连
+        if tail.isASCII, head.isASCII, tail.isLetter || tail.isNumber, head.isLetter || head.isNumber {
+            return " " + right
+        }
+        return right
+    }
+
+    private static func cgOrientation(_ orientation: UIImage.Orientation) -> CGImagePropertyOrientation {
+        switch orientation {
+        case .up: return .up
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        case .upMirrored: return .upMirrored
+        case .downMirrored: return .downMirrored
+        case .leftMirrored: return .leftMirrored
+        case .rightMirrored: return .rightMirrored
+        @unknown default: return .up
+        }
+    }
+
+    /// 界面文字（时间、按钮、状态栏）不是聊天内容，混进上下文会干扰判断
+    private static let chromeWords: Set<String> = [
+        "发送", "说点什么", "在线", "对方正在输入", "按住 说话", "按住说话",
+        "取消", "军师", "空格", "清空", "再收一条", "收集剪贴板内容"
+    ]
+
+    private static func isChrome(_ text: String) -> Bool {
+        if text.isEmpty { return true }
+        if chromeWords.contains(text) { return true }
+        // 时间戳：12:34 / 昨天 21:30 / 刚刚
+        if text.range(of: #"^(\d{1,2}[:：]\d{2}|昨天.*|今天.*|刚刚.*|前天.*)$"#,
+                      options: .regularExpression) != nil {
+            return true
+        }
+        // 纯数字 / 纯标点
+        if text.allSatisfy({ !$0.isLetter && !$0.isNumber }) { return true }
+        return false
     }
 }
