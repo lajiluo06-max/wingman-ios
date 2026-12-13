@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Combine
+import Photos
 
 /// 键盘面板：390 × 268。高度算式 8 + 22 + 6 + 168 + 6 + 42 + 16 = 268。
 struct KeyboardRootView: View {
@@ -33,6 +34,9 @@ struct KeyboardRootView: View {
     @State private var serverDraft = ""
     @State private var deepThinkDraft = false
     @State private var autoShotDraft = true
+    /// 相册读取权限状态：没授权时界面上给一个授权按钮
+    @State private var photoAuth: PHAuthorizationStatus = .notDetermined
+    private static let lastShotKey = "wingman.lastShotAsset"
     @State private var appeared = true
     @State private var breathing = false
     @State private var freeLeft: Int?
@@ -113,6 +117,7 @@ struct KeyboardRootView: View {
             draft = DraftStore.load()
             loadDrafts()
             refreshQuota()
+            photoAuth = PhotoScreenshot.status
             autoPickScreenshot()
         }
         // 键盘每次弹出都看一眼剪贴板
@@ -223,15 +228,42 @@ struct KeyboardRootView: View {
 
             if draft.isEmpty {
                 VStack(spacing: 5) {
-                    Image(systemName: "doc.on.clipboard")
-                        .font(.system(size: 22, weight: .light))
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 21, weight: .light))
                         .foregroundStyle(Color(uiColor: .tertiaryLabel))
-                    Text(fullAccess ? "截屏后长按左下缩略图「拷贝」" : "先打开「允许完全访问」")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color(uiColor: .secondaryLabel))
-                    Text(autoShotDraft ? "切到键盘就自动出话术" : "再点下面「收集剪贴板内容」")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+
+                    if !fullAccess {
+                        Text("先打开「允许完全访问」")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color(uiColor: .secondaryLabel))
+                        Text("设置 > 通用 > 键盘 > 键盘 > 军师")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    } else if PhotoScreenshot.canRead {
+                        Text("截图后切过来就自动出话术")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color(uiColor: .secondaryLabel))
+                        Text("也可以长按截图缩略图「拷贝」")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    } else {
+                        Text("授权后，截完图切过来就能直接生成")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color(uiColor: .secondaryLabel))
+                        Button {
+                            requestPhotoAccess()
+                        } label: {
+                            Text(photoAuth == .denied ? "去「军师」App 里允许相册"
+                                 : "允许读取相册（只需一次）")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .frame(height: 26)
+                                .background(Color.accentColor, in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(KeyPressStyle())
+                    }
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1154,31 +1186,78 @@ struct KeyboardRootView: View {
             return
         }
 
-        errorText = "剪贴板是空的：复制一条消息，或截屏后点「拷贝」再收"
+        errorText = PhotoScreenshot.canRead
+            ? "剪贴板是空的：截图会自动读入，也可以长按缩略图「拷贝」"
+            : "剪贴板是空的：先点上面「允许读取相册」，之后截图自动出现"
     }
 
-    /// 切到键盘时，如果剪贴板里是一张新截图，直接收进来并开始生成。
-    /// 用户要做的只剩「截屏 → 拷贝 → 切到军师键盘」。
-    private func autoPickScreenshot() {
-        guard Settings.load().autoShotOn else { return }
-        guard hasFullAccess() else { return }
-        guard !isCollecting, !isLoading else { return }
+    /// 申请相册权限。扩展里可能弹不出系统框，那就把用户引到 App 里去开。
+    private func requestPhotoAccess() {
+        guard photoAuth != .denied else {
+            errorText = "相册权限已被拒绝：到「军师」App 首页 → 允许读取相册，或设置 > 隐私与安全性 > 照片 里打开"
+            return
+        }
+        Task {
+            let status = await PhotoScreenshot.request()
+            await MainActor.run {
+                photoAuth = status
+                if status == .authorized || status == .limited {
+                    errorText = ""
+                    autoPickScreenshot()
+                } else {
+                    errorText = "系统没弹授权框：打开「军师」App → 设置 → 允许读取相册，再回来"
+                }
+            }
+        }
+    }
 
+    /// 切到键盘时找一张「刚截的图」：先看剪贴板，再看相册最新截图。
+    /// 相册通了以后用户只需要「截屏 → 切键盘 → 点一条话术」。
+    private func autoPickScreenshot() {
+        guard Settings.load().autoShotOn, hasFullAccess(), !isCollecting, !isLoading else { return }
+
+        // 1) 剪贴板里已经有新图（长按缩略图拷贝 / 从分享菜单拷贝）
+        if let image = freshClipboardImage() {
+            consume(image)
+            return
+        }
+
+        // 2) 相册里刚截的那张
+        photoAuth = PhotoScreenshot.status
+        guard PhotoScreenshot.canRead else { return }
+
+        let used = Settings.store.string(forKey: KeyboardRootView.lastShotKey)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let hit = PhotoScreenshot.latest(newerThan: used)
+            DispatchQueue.main.async {
+                guard let hit else { return }
+                Settings.store.set(hit.id, forKey: KeyboardRootView.lastShotKey)
+                consume(hit.image)
+            }
+        }
+    }
+
+    /// 剪贴板里的新图。同一个 changeCount 只认一次，切走再切回不会重复收。
+    private func freshClipboardImage() -> UIImage? {
         let pasteboard = UIPasteboard.general
         let change = pasteboard.changeCount
         let key = "wingman.lastShotChange"
         let store = Settings.store
-        guard store.integer(forKey: key) != change else { return }
+        guard store.integer(forKey: key) != change else { return nil }
         store.set(change, forKey: key)
 
         // 只自动接图片：文字可能是用户复制去别处用的，不能抢
-        guard pasteboard.hasImages, let image = pasteboard.image else { return }
+        guard pasteboard.hasImages, let image = pasteboard.image else { return nil }
 
         // 只认「竖长条」的截图：照片（4:3 / 3:4）多半是用户要发给别人的，
         // 自动接管会白白烧掉一次额度。比例不对就退回手动收集。
         let size = image.size
-        guard size.width > 300, size.height / max(size.width, 1) > 1.5 else { return }
+        guard size.width > 300, size.height / max(size.width, 1) > 1.5 else { return nil }
+        return image
+    }
 
+    /// 拿到一张截图后怎么处理草稿
+    private func consume(_ image: UIImage) {
         if draft.contains(where: { $0.imageFile == nil }) {
             // 用户自己攒过文字：追加一条，不打断他的上下文，也不擅自生成
             collectImage(image, thenGenerate: false)
@@ -1234,6 +1313,68 @@ struct KeyboardRootView: View {
         }
         draft.removeAll { $0.id == id }
         DraftStore.save(draft)
+    }
+}
+
+
+// MARK: - 相册里最新的截图
+
+/// 截图不会进剪贴板，所以光监听剪贴板永远接不到「刚截的那张图」。
+/// 拿到相册读取权限后，键盘可以直接取最近一张截图——用户连「拷贝」都不用点。
+enum PhotoScreenshot {
+    static var status: PHAuthorizationStatus {
+        PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    }
+
+    static var canRead: Bool {
+        let value = status
+        return value == .authorized || value == .limited
+    }
+
+    /// 申请权限。扩展里有可能弹不出系统框，返回非授权状态时由界面引导去 App 里开。
+    static func request() async -> PHAuthorizationStatus {
+        await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+    }
+
+    /// 最近一张截图。只要「刚截的」：5 分钟内，且不是上次已经用过的那张。
+    /// 取图是同步的，必须放在后台线程调用。
+    static func latest(newerThan used: String?) -> (image: UIImage, id: String)? {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.fetchLimit = 40
+        let assets = PHAsset.fetchAssets(with: .image, options: options)
+
+        var picked: PHAsset?
+        assets.enumerateObjects { asset, _, stop in
+            guard asset.mediaSubtypes.contains(.photoScreenshot) else { return }
+            // 上次用过的那张之后就不再往回找，避免每次切键盘都重复生成
+            if asset.localIdentifier == used {
+                stop.pointee = true
+                return
+            }
+            guard let created = asset.creationDate,
+                  Date().timeIntervalSince(created) < 300 else {
+                stop.pointee = true
+                return
+            }
+            picked = asset
+            stop.pointee = true
+        }
+        guard let asset = picked else { return nil }
+
+        let request = PHImageRequestOptions()
+        request.isSynchronous = true
+        request.deliveryMode = .highQualityFormat
+        request.resizeMode = .fast
+        var result: UIImage?
+        PHImageManager.default().requestImage(for: asset,
+                                              targetSize: CGSize(width: 1400, height: 1400),
+                                              contentMode: .aspectFit,
+                                              options: request) { image, _ in
+            result = image
+        }
+        guard let result else { return nil }
+        return (result, asset.localIdentifier)
     }
 }
 
