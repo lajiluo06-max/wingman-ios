@@ -786,8 +786,10 @@ struct SettingsView: View {
                         Text("当前生效")
                         Spacer()
                         Text(Settings.hostLabel(settings.serverURL ?? RemoteConfig.baseURL))
-                            .font(.system(size: 14, design: .monospaced))
+                            .font(.system(size: 13, design: .monospaced))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
                     }
                     .font(.system(size: 15))
                 } header: {
