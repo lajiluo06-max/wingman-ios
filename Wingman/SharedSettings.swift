@@ -38,17 +38,13 @@ struct Settings: Codable, Equatable {
     /// 设备标识：必须让宿主 App 与键盘扩展算出同一个值，否则订阅在键盘里不生效。
     /// identifierForVendor 对同一 vendor（同 Team + 同 Bundle 前缀）的 App 与扩展是同一个 UUID。
     static var deviceId: String {
-        if let id = UIDevice.current.identifierForVendor?.uuidString {
-            return id.lowercased()
-        }
-        let fallbackKey = "wingman.device.fallback"
-        if let saved = UserDefaults.standard.string(forKey: fallbackKey) {
-            return saved
-        }
-        let generated = UUID().uuidString.lowercased()
-        UserDefaults.standard.set(generated, forKey: fallbackKey)
-        return generated
+        UIDevice.current.identifierForVendor?.uuidString.lowercased() ?? ""
     }
+
+    /// 供界面自检：显示前 8 位，App 与键盘应当完全一致
+    static var deviceIdShort: String { String(deviceId.prefix(8)) }
+
+    static var deviceIdAvailable: Bool { !deviceId.isEmpty }
 
     /// 是否走后端（免 Key）模式
     var useBackend: Bool {
