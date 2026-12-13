@@ -154,6 +154,28 @@ struct KeyboardRootView: View {
             .buttonStyle(.plain)
 
             Spacer(minLength: 0)
+
+            // 没授权相册时，这里常驻一个入口：报错面板会盖住空态，
+            // 只在空态里放按钮的话用户永远看不到。
+            if fullAccess, !PhotoScreenshot.canRead {
+                Button {
+                    requestPhotoAccess()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "photo.badge.plus")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(photoAuth == .denied ? "去开相册" : "允许相册")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 7)
+                    .frame(height: 16)
+                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(KeyPressStyle())
+            }
+
             Text(statusText)
                 .font(.system(size: 11))
                 .foregroundStyle(Color(uiColor: .secondaryLabel))
@@ -1214,6 +1236,7 @@ struct KeyboardRootView: View {
     /// 切到键盘时找一张「刚截的图」：先看剪贴板，再看相册最新截图。
     /// 相册通了以后用户只需要「截屏 → 切键盘 → 点一条话术」。
     private func autoPickScreenshot() {
+        photoAuth = PhotoScreenshot.status
         guard Settings.load().autoShotOn, hasFullAccess(), !isCollecting, !isLoading else { return }
 
         // 1) 剪贴板里已经有新图（长按缩略图拷贝 / 从分享菜单拷贝）
@@ -1223,7 +1246,6 @@ struct KeyboardRootView: View {
         }
 
         // 2) 相册里刚截的那张
-        photoAuth = PhotoScreenshot.status
         guard PhotoScreenshot.canRead else { return }
 
         let used = Settings.store.string(forKey: KeyboardRootView.lastShotKey)
