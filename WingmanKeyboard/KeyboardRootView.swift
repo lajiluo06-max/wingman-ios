@@ -33,6 +33,10 @@ struct KeyboardRootView: View {
     @State private var breathing = false
     @State private var freeLeft: Int?
     @State private var entitled = false
+    /// 连续收集的多条消息
+    @State private var draft: [DraftLine] = []
+    /// 刚复制过的话术，用来把图标变成对勾
+    @State private var copiedText = ""
 
     init(onInsert: @escaping (String) -> Void,
          onDelete: @escaping () -> Void,
@@ -98,6 +102,7 @@ struct KeyboardRootView: View {
         .background(keyboardBackground)
         .onAppear {
             fullAccess = hasFullAccess()
+            draft = DraftStore.load()
             loadDrafts()
             refreshQuota()
         }
@@ -107,9 +112,25 @@ struct KeyboardRootView: View {
 
     private var statusBar: some View {
         HStack(spacing: 8) {
-            Text("军师")
-                .font(.system(size: 11))
-                .foregroundStyle(Color(uiColor: .secondaryLabel))
+            // 有草稿时这里显示条数，点一下回到上下文面板（生成完也能继续加）
+            Button {
+                showCollect()
+            } label: {
+                HStack(spacing: 3) {
+                    Text(draft.isEmpty ? "军师" : "军师 · 已收 \(draft.count) 条")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                    if !draft.isEmpty {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    }
+                }
+                .frame(height: Metric.bar)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
             Spacer(minLength: 0)
             Text(statusText)
                 .font(.system(size: 11))
@@ -125,7 +146,7 @@ struct KeyboardRootView: View {
         if !fullAccess { return "未开完全访问" }
         if let left = freeLeft { return left > 0 ? "免费 \(left) 次" : "次数用完" }
         // 拉不到额度就说未知，不编一个「还剩 5 次」
-        return Settings.load().useBackend ? "次数未知" : "未连服务器"
+        return Settings.load().useBackend ? "次数未知" : "自带 Key"
     }
 
     // MARK: - 候选区 168
@@ -145,7 +166,7 @@ struct KeyboardRootView: View {
             } else if !errorText.isEmpty {
                 errorPanel
             } else if options.isEmpty {
-                emptyPanel
+                collectPanel
             } else {
                 optionPanel
             }
@@ -154,54 +175,170 @@ struct KeyboardRootView: View {
         .frame(height: Metric.candidates)
     }
 
-    private var emptyPanel: some View {
-        VStack(spacing: 5) {
-            Image(systemName: "doc.on.clipboard")
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(Color(uiColor: .tertiaryLabel))
-            Text("复制对方的消息")
-                .font(.system(size: 13))
-                .foregroundStyle(Color(uiColor: .secondaryLabel))
-            Text(fullAccess ? "然后点下面军师" : "先打开「允许完全访问」")
-                .font(.system(size: 13))
-                .foregroundStyle(Color(uiColor: .secondaryLabel))
+    /// 上下文面板：空的时候教怎么收，有草稿就列出来。
+    /// 高度预算 168 = 4 + 18(头) + 6 + 96(列表/说明) + 6 + 34(按钮) + 4
+    private var collectPanel: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Text(draft.isEmpty ? "上下文" : "已收 \(draft.count) 条 · 点 TA/我可改说话人")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color(uiColor: .secondaryLabel))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                if !draft.isEmpty {
+                    Button {
+                        draft = []
+                        DraftStore.clear()
+                        options = []
+                        errorText = ""
+                    } label: {
+                        Text("清空")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(height: 18)
+
+            if draft.isEmpty {
+                VStack(spacing: 5) {
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 22, weight: .light))
+                        .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    Text(fullAccess ? "复制对方一条消息，点下面收集" : "先打开「允许完全访问」")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                    Text("可连续收多条，再点军师")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color(uiColor: .secondaryLabel))
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 12)
+            } else {
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(draft) { line in
+                            draftRow(line)
+                        }
+                    }
+                    .padding(.vertical, 1)
+                }
+                .frame(maxHeight: .infinity)
+            }
+
+            Button {
+                collectFromClipboard()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(draft.isEmpty ? "收集剪贴板内容" : "再收一条")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 34)
+                .background(Color.accentColor,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(KeyPressStyle())
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, Metric.side)
+        .padding(.vertical, 4)
+    }
+
+    private func draftRow(_ line: DraftLine) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                toggleSpeaker(line.id)
+            } label: {
+                Text(line.mine ? "我" : "TA")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(line.mine ? Color.white : Color.accentColor)
+                    .frame(width: 26, height: 18)
+                    .background(line.mine ? Color.accentColor : Color.accentColor.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            Text(line.text)
+                .font(.system(size: 12))
+                .foregroundStyle(Color(uiColor: .label))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                removeDraft(line.id)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 4)
+        .padding(.trailing, 2)
+        .frame(height: 28)
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
     private var optionPanel: some View {
         VStack(spacing: 0) {
             ForEach(options.indices, id: \.self) { index in
                 let option = options[index]
-                Button {
-                    use(option.text)
-                } label: {
-                    // 56 高只够一行徽标 + 两行正文，所以徽标与正文并排
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(option.tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "备选" : option.tag)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color.accentColor.opacity(0.12),
-                                        in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        Text(option.text)
-                            .font(.system(size: 15))
-                            .foregroundStyle(Color(uiColor: .label))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
+                // 整行点 = 插入；右侧图标 = 只复制到剪贴板（两个都是独立按钮，不能嵌套）
+                HStack(spacing: 0) {
+                    Button {
+                        use(option.text)
+                    } label: {
+                        // 56 高只够一行徽标 + 两行正文，所以徽标与正文并排
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(option.tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "备选" : option.tag)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.accentColor.opacity(0.12),
+                                            in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            Text(option.text)
+                                .font(.system(size: 15))
+                                .foregroundStyle(Color(uiColor: .label))
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.leading, Metric.side)
+                        .padding(.trailing, 4)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: Metric.candidateRow, alignment: .center)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, Metric.side)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: Metric.candidateRow, alignment: .center)
-                    .contentShape(Rectangle())
+                    .buttonStyle(KeyPressStyle())
+
+                    Button {
+                        copyText(option.text)
+                    } label: {
+                        Image(systemName: copiedText == option.text ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(copiedText == option.text
+                                             ? Color(uiColor: .systemGreen)
+                                             : Color.accentColor)
+                            .frame(width: 38, height: Metric.candidateRow)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(KeyPressStyle())
                 }
-                .buttonStyle(KeyPressStyle())
                 .opacity(appeared ? 1 : 0)
                 .offset(y: appeared ? 0 : 4)
                 .animation(.easeOut(duration: 0.12).delay(Double(index) * 0.02), value: appeared)
@@ -323,18 +460,33 @@ struct KeyboardRootView: View {
                 .padding(.horizontal, 1)
             }
 
-            Button {
-                showIntents = false
-                showManual = true
-            } label: {
-                Text("不想复制？手动粘贴聊天记录")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 22)
-                    .contentShape(Rectangle())
+            HStack(spacing: 10) {
+                Button {
+                    showIntents = false
+                    collectFromClipboard()
+                } label: {
+                    Text("＋ 收一条上下文")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    showIntents = false
+                    showManual = true
+                } label: {
+                    Text("手动粘贴")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, Metric.side)
         .padding(.vertical, 4)
@@ -774,14 +926,20 @@ struct KeyboardRootView: View {
         needsSubscription = false
 
         let manual = manualText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let clip = manual.isEmpty
-            ? (readClipboard() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            : manual
+        // 优先级：收集好的多条 > 手动粘贴 > 剪贴板单条
+        let clip: String
+        if !draft.isEmpty {
+            clip = draft.map { ($0.mine ? "我：" : "TA：") + $0.text }.joined(separator: "\n")
+        } else if !manual.isEmpty {
+            clip = manual
+        } else {
+            clip = (readClipboard() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
 
         guard !clip.isEmpty else {
             options = []
             errorText = fullAccess
-                ? "没读到内容：先在聊天里长按对方消息 → 复制"
+                ? "没读到内容：先在聊天里长按对方消息 → 复制，再点「收集剪贴板内容」"
                 : "剪贴板读不到：点「军师 ▾」→ 手动粘贴聊天记录"
             return
         }
@@ -826,6 +984,72 @@ struct KeyboardRootView: View {
     private func use(_ text: String) {
         onInsert(text)
         options = []
+    }
+
+    /// 只复制不插入：有些输入框（比如 Soul 的引用卡片）插入会打架，复制更稳
+    private func copyText(_ text: String) {
+        UIPasteboard.general.string = text
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        copiedText = text
+        Task {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            await MainActor.run {
+                if copiedText == text { copiedText = "" }
+            }
+        }
+    }
+
+    // MARK: 上下文草稿
+
+    private func showCollect() {
+        showSettings = false
+        showManual = false
+        showIntents = false
+        probeText = ""
+        errorText = ""
+        options = []
+        draft = DraftStore.load()
+        fullAccess = hasFullAccess()
+    }
+
+    /// 把剪贴板当前内容追加进草稿。同一条重复复制不会重复加入。
+    private func collectFromClipboard() {
+        fullAccess = hasFullAccess()
+        guard fullAccess else {
+            errorText = "读剪贴板需要「允许完全访问」：设置>通用>键盘>键盘>军师"
+            return
+        }
+        let raw = readClipboard() ?? ""
+        let text = DraftStore.sanitize(raw)
+        guard !text.isEmpty else {
+            errorText = "剪贴板是空的：先在聊天里长按对方消息 → 复制"
+            return
+        }
+        guard !draft.contains(where: { $0.text == text }) else {
+            errorText = "这条已经在里面了，复制下一条再收"
+            return
+        }
+        guard draft.count < DraftStore.maxCount else {
+            errorText = "最多 \(DraftStore.maxCount) 条，先清空或删几条"
+            return
+        }
+        draft.append(DraftLine(text: text))
+        DraftStore.save(draft)
+        errorText = ""
+        options = []
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    private func toggleSpeaker(_ id: UUID) {
+        guard let index = draft.firstIndex(where: { $0.id == id }) else { return }
+        draft[index].mine.toggle()
+        DraftStore.save(draft)
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    private func removeDraft(_ id: UUID) {
+        draft.removeAll { $0.id == id }
+        DraftStore.save(draft)
     }
 }
 
