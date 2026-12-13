@@ -4,7 +4,7 @@ import UIKit
 struct KeyboardRootView: View {
     let onInsert: (String) -> Void
     let onDelete: () -> Void
-    let onNewline: () -> Void
+    let onSend: () -> Void
     let onSpace: () -> Void
     let onNextKeyboard: () -> Void
     let readClipboard: () -> String?
@@ -24,14 +24,14 @@ struct KeyboardRootView: View {
 
     init(onInsert: @escaping (String) -> Void,
          onDelete: @escaping () -> Void,
-         onNewline: @escaping () -> Void,
+         onSend: @escaping () -> Void,
          onSpace: @escaping () -> Void,
          onNextKeyboard: @escaping () -> Void,
          readClipboard: @escaping () -> String?,
          hasFullAccess: @escaping () -> Bool) {
         self.onInsert = onInsert
         self.onDelete = onDelete
-        self.onNewline = onNewline
+        self.onSend = onSend
         self.onSpace = onSpace
         self.onNextKeyboard = onNextKeyboard
         self.readClipboard = readClipboard
@@ -66,8 +66,7 @@ struct KeyboardRootView: View {
                     .background(Color.orange)
                     .cornerRadius(6)
             }
-            mainArea
-            if showManual { manualArea }
+            if showManual { manualArea } else { mainArea }
         }
     }
 
@@ -113,7 +112,8 @@ struct KeyboardRootView: View {
             }
             .frame(maxHeight: 190)
         } else if showSettings {
-            settingsPanel
+            ScrollView { settingsPanel }
+                .frame(maxHeight: 206)
         } else if isLoading {
             HStack(spacing: 8) {
                 ProgressView()
@@ -140,12 +140,12 @@ struct KeyboardRootView: View {
                 Text("复制对方的消息")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.secondary)
-                Text("然后点下面的「军师」｜读不到就点 ✎ 手动粘贴")
+                Text("然后点下面的「军师」｜读不到就点 📋 手动粘贴")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
                 if Settings.load().apiKey.isEmpty {
-                    Text("首次使用：点左下 ⚙ 填 API Key")
+                    Text("首次使用：点 ⚙ → 「📋 从剪贴板读入」")
                         .font(.system(size: 12))
                         .foregroundColor(.orange)
                 }
@@ -180,8 +180,13 @@ struct KeyboardRootView: View {
                 }
                 .padding(.horizontal, 2)
             }
-            .frame(maxHeight: 200)
+            .frame(height: optionAreaHeight)
         }
+    }
+
+    /// 选项区高度跟随条数，不留空白。
+    private var optionAreaHeight: CGFloat {
+        min(CGFloat(options.count) * 52 + 4, 170)
     }
 
     // MARK: - 键盘内设置（没有 App Group 时的唯一入口）
@@ -324,39 +329,77 @@ struct KeyboardRootView: View {
     // MARK: - 按键行
 
     private var keyRow: some View {
-        HStack(spacing: 6) {
-            iconButton("⚙", width: 34) { openSettings() }
-            iconButton("🌐", width: 34) { onNextKeyboard() }
-            iconButton("✎", width: 34) {
+        HStack(spacing: 5) {
+            symbolButton("gearshape.fill", width: 32) { openSettings() }
+            symbolButton("globe", width: 32) { onNextKeyboard() }
+            symbolButton("doc.on.clipboard", width: 32) {
                 showManual.toggle()
                 if showManual { fullAccess = hasFullAccess() }
             }
 
             Button { generate() } label: {
-                Text("军师")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    .background(Color.teal)
-                    .cornerRadius(8)
+                HStack(spacing: 5) {
+                    if isLoading {
+                        ProgressView()
+                            .tint(.white)
+                            .scaleEffect(0.7)
+                    }
+                    Text(isLoading ? "想问…" : "军师")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .background(
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(Color.teal.opacity(isLoading ? 0.6 : 1))
+                )
             }
             .buttonStyle(.plain)
 
-            iconButton("空格", width: 56) { onSpace() }
-            iconButton("⌫", width: 34) { onDelete() }
-            iconButton("换行", width: 46) { onNewline() }
+            textButton("空格", width: 50) { onSpace() }
+            symbolButton("delete.left", width: 36) { onDelete() }
+
+            Button { options = []; onSend() } label: {
+                HStack(spacing: 3) {
+                    Text("发送")
+                        .font(.system(size: 14, weight: .semibold))
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundColor(.teal)
+                .frame(width: 62, height: 40)
+                .background(Color(uiColor: .secondarySystemBackground))
+                .cornerRadius(9)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9)
+                        .stroke(Color.teal.opacity(0.55), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
         }
     }
 
-    private func iconButton(_ title: String, width: CGFloat, action: @escaping () -> Void) -> some View {
+    private func symbolButton(_ name: String, width: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(Color(uiColor: .label))
+                .frame(width: width, height: 40)
+                .background(Color(uiColor: .secondarySystemBackground))
+                .cornerRadius(9)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func textButton(_ title: String, width: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15))
+                .font(.system(size: 14))
                 .foregroundColor(Color(uiColor: .label))
-                .frame(width: width, height: 42)
+                .frame(width: width, height: 40)
                 .background(Color(uiColor: .secondarySystemBackground))
-                .cornerRadius(8)
+                .cornerRadius(9)
         }
         .buttonStyle(.plain)
     }
@@ -376,7 +419,7 @@ struct KeyboardRootView: View {
             options = []
             errorText = fullAccess
                 ? "没读到内容：先在聊天里长按对方消息 → 复制；或点 ✎ 直接粘贴"
-                : "剪贴板读不到（未开完全访问也行）：点 ✎ 手动粘贴，或去 设置>通用>键盘>键盘>军师 打开「允许完全访问」"
+                : "剪贴板读不到（未开完全访问也行）：点 📋 手动粘贴，或去 设置>通用>键盘>键盘>军师 打开「允许完全访问」"
             return
         }
         guard fullAccess else {
@@ -389,6 +432,7 @@ struct KeyboardRootView: View {
         isLoading = true
         errorText = ""
         options = []
+        showManual = false
 
         Task {
             do {
