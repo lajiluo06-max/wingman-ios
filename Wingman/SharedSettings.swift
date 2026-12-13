@@ -5,7 +5,7 @@ import UIKit
 enum RemoteConfig {
     /// 后端地址（免 Key 模式）。必须 HTTPS。
     /// 现在是临时隧道地址，隧道重连后域名会变——变了就在设置里改，或下发新版。
-    static let baseURL = "https://925552a83877f706-39-182-243-93.serveousercontent.com"
+    static let baseURL = "https://nwjmx-2409-8a2b-3c10-6ec0-c028-4ff0-7f07-77f5.run.pinggy-free.link"
     static let weeklyProductID = "com.yourname.wingman.weekly"
     static let yearlyProductID = "com.yourname.wingman.yearly"
     /// 免费次数，仅用于本地文案展示；真实额度由服务端说了算。
