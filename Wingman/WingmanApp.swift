@@ -21,6 +21,8 @@ final class SubscriptionStore: ObservableObject {
     @Published var entitled = false
     @Published var loading = false
     @Published var freeLeft: Int?
+    /// 上一次拉取额度的失败原因；成功时清空。有值就说明「次数未知」是真的未知。
+    @Published var lastError: String?
     @Published var message = ""
 
     private var backend: RemoteClient? {
@@ -60,10 +62,20 @@ final class SubscriptionStore: ObservableObject {
     }
 
     func refreshQuota() async {
-        guard let backend else { return }
-        if let snapshot = try? await backend.entitlement() {
+        guard let backend else {
+            // 自带 Key 模式没有服务端额度，不显示假数字，也不算错误
+            freeLeft = nil
+            lastError = nil
+            return
+        }
+        do {
+            let snapshot = try await backend.entitlement()
             freeLeft = snapshot.freeLeft
-            if snapshot.entitled { entitled = true }
+            entitled = snapshot.entitled
+            lastError = nil
+        } catch {
+            // 保留上一次的 freeLeft（可能是有效的旧值），失败原因交给界面显示
+            lastError = error.localizedDescription
         }
     }
 
@@ -117,6 +129,7 @@ final class SubscriptionStore: ObservableObject {
 
 struct ContentView: View {
     @ObservedObject var store: SubscriptionStore
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var input: String = ""
     @State private var extra: String = ""
@@ -207,6 +220,12 @@ struct ContentView: View {
                 }
             }
             .task { await store.bootstrap() }
+            // 键盘里用掉一次后切回 App，前台一变就重新拉额度
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    Task { await store.refreshQuota() }
+                }
+            }
         }
         .tint(Color.accentColor)
     }
@@ -477,11 +496,24 @@ struct ContentView: View {
         if let left = store.freeLeft {
             return left > 0 ? "免费版 · 还剩 \(left) 次" : "免费版 · 次数已用完"
         }
-        return "免费版 · 还剩 \(RemoteConfig.freeUses) 次"
+        // 拿不到服务端额度就不要编一个乐观数字出来
+        if settings.backendURL == nil { return "自带 Key · 不计次数" }
+        return "免费版 · 次数未知"
     }
 
     private var subscriptionDetail: String {
-        store.entitled ? "键盘里直接用，不限次数" : "订阅后不限次数，键盘里直接用"
+        if store.entitled { return "键盘里直接用，不限次数" }
+        if let error = store.lastError {
+            // 设备标识取不到是另一类问题，直接把它原样说清楚
+            if !Settings.deviceIdAvailable { return error }
+            return store.freeLeft == nil
+                ? "连不上服务器，检查设置里的服务器地址\n" + error
+                : "同步失败：" + error
+        }
+        if store.freeLeft == nil, settings.backendURL != nil {
+            return "连不上服务器，检查设置里的服务器地址"
+        }
+        return "订阅后不限次数，键盘里直接用"
     }
 
     // MARK: 交互
@@ -749,6 +781,22 @@ struct SettingsView: View {
                     Text("高级：自带 Key（自用 / 离线部署）")
                 } footer: {
                     Text("填了 Key 且清空「服务器地址」时，请求直连模型服务，不经过我们。Key 只存本机。")
+                }
+
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("设备标识：\(Settings.deviceIdShort)")
+                            .font(.system(size: 15, design: .monospaced))
+                            .foregroundStyle(Color(uiColor: .label))
+                        Text(Settings.deviceIdAvailable
+                             ? "应与键盘 ⚙ 面板里显示的完全相同"
+                             : "未取到设备标识：先重开一次 App，再回来核对")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                } header: {
+                    Text("设备")
                 }
 
                 Section {
