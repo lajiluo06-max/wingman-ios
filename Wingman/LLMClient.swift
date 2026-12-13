@@ -11,7 +11,7 @@ enum LLMError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noKey:
-            return "还没填 API Key：打开「军师」App → 设置 → 填 Key。"
+            return "还没填 Key：点左下 ⚙ → 「📋 从剪贴板读入」（先在军师 App 里点「复制 Key 到剪贴板」）"
         case .badURL(let v):
             return "Base URL 不对：" + v
         case .http(let code, let body):
@@ -52,9 +52,13 @@ struct LLMClient {
         let key = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw LLMError.noKey }
 
-        let base = settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let urlString = base.hasSuffix("/") ? base + "chat/completions" : base + "/chat/completions"
-        guard let url = URL(string: urlString) else { throw LLMError.badURL(base) }
+        var base = settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        // 用户常只填 https://api.deepseek.com，漏了 /v1 → 自动补
+        if !base.lowercased().contains("/v1"), base.lowercased().contains("deepseek") {
+            base += "/v1"
+        }
+        guard let url = URL(string: base + "/chat/completions") else { throw LLMError.badURL(base) }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
