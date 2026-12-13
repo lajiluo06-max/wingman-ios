@@ -18,6 +18,9 @@ final class KeyboardViewController: UIInputViewController {
             onSend: { [weak self] in
                 self?.textDocumentProxy.insertText("\n")
             },
+            onDismiss: { [weak self] in
+                self?.dismissKeyboard()
+            },
             onSpace: { [weak self] in
                 self?.textDocumentProxy.insertText(" ")
             },
