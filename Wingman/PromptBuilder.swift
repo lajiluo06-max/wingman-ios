@@ -19,10 +19,14 @@ enum PromptBuilder {
     """
 
     /// conversation 是已经整理成「我：/TA：」的对话文本
-    static func user(conversation: String, extra: String) -> String {
+    static func user(conversation: String, extra: String, imageCount: Int = 0) -> String {
         var lines: [String] = []
         lines.append("【聊天记录】按时间顺序（我=用户，TA=对方）：")
         lines.append(conversation.trimmingCharacters(in: .whitespacesAndNewlines))
+        if imageCount > 0 {
+            lines.append("")
+            lines.append("【附带 \(imageCount) 张截图】这些图就是这段聊天原本的画面。请以图为准：核对语气、表情、以及文字识别可能出错的地方；图里的自拍、美食、表情包、分享内容也要纳入判断。")
+        }
         let trimmed = extra.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
             lines.append("")
