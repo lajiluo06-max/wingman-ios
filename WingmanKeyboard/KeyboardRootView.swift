@@ -5,6 +5,7 @@ struct KeyboardRootView: View {
     let onInsert: (String) -> Void
     let onDelete: () -> Void
     let onSend: () -> Void
+    let onDismiss: () -> Void
     let onSpace: () -> Void
     let onNextKeyboard: () -> Void
     let readClipboard: () -> String?
@@ -25,6 +26,7 @@ struct KeyboardRootView: View {
     init(onInsert: @escaping (String) -> Void,
          onDelete: @escaping () -> Void,
          onSend: @escaping () -> Void,
+         onDismiss: @escaping () -> Void,
          onSpace: @escaping () -> Void,
          onNextKeyboard: @escaping () -> Void,
          readClipboard: @escaping () -> String?,
@@ -32,6 +34,7 @@ struct KeyboardRootView: View {
         self.onInsert = onInsert
         self.onDelete = onDelete
         self.onSend = onSend
+        self.onDismiss = onDismiss
         self.onSpace = onSpace
         self.onNextKeyboard = onNextKeyboard
         self.readClipboard = readClipboard
@@ -368,7 +371,7 @@ struct KeyboardRootView: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .foregroundColor(.teal)
-                .frame(width: 62, height: 40)
+                .frame(width: 56, height: 40)
                 .background(Color(uiColor: .secondarySystemBackground))
                 .cornerRadius(9)
                 .overlay(
@@ -377,6 +380,8 @@ struct KeyboardRootView: View {
                 )
             }
             .buttonStyle(.plain)
+
+            symbolButton("keyboard.chevron.compact.down", width: 32) { onDismiss() }
         }
     }
 
