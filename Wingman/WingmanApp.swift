@@ -143,6 +143,8 @@ struct ContentView: View {
     @State private var settings = Settings.load()
     @State private var directions: Set<String> = []
     @State private var copiedID: UUID?
+    /// 相册权限：键盘靠它直接读刚截的图
+    @State private var photoAuth = PHPhotoLibrary.authorizationStatus(for: .readWrite)
 
     /// App 端自己的一份方向常量，与键盘里的那份互不影响。
     private static let directionOptions = [
@@ -156,6 +158,56 @@ struct ContentView: View {
 
     private var canGenerate: Bool { !trimmedInput.isEmpty && !isLoading }
 
+    // MARK: 相册授权横幅
+
+    /// 没授权时首页顶部常驻一条，点一下就能开；被拒过就跳系统设置
+    @ViewBuilder
+    private var photoBanner: some View {
+        if photoAuth != .authorized && photoAuth != .limited {
+            Button {
+                Task { await requestPhoto() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "photo.badge.checkmark")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(photoAuth == .denied ? "相册权限被拒绝了" : "开一下相册，截图直接出话术")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color(uiColor: .label))
+                        Text(photoAuth == .denied
+                             ? "点这里去系统设置里打开「照片」"
+                             : "截完图切到军师键盘，不用手动拷贝")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .background(Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 16)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func requestPhoto() async {
+        if photoAuth == .denied || photoAuth == .restricted {
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                await UIApplication.shared.open(url)
+            }
+            return
+        }
+        photoAuth = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -167,6 +219,7 @@ struct ContentView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 2)
 
+                    photoBanner
                     inputCard
                     directionChips
                     extraField
@@ -220,10 +273,19 @@ struct ContentView: View {
                     Task { await store.refreshQuota() }
                 }
             }
-            .task { await store.bootstrap() }
+            .task {
+                await store.bootstrap()
+                photoAuth = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+                // 第一次进来直接问一次，别让人去设置里翻
+                if photoAuth == .notDetermined {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    photoAuth = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+                }
+            }
             // 键盘里用掉一次后切回 App，前台一变就重新拉额度
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
+                    photoAuth = PHPhotoLibrary.authorizationStatus(for: .readWrite)
                     Task { await store.refreshQuota() }
                 }
             }
