@@ -4,8 +4,9 @@ import UIKit
 /// 上架相关常量：换服务器 / 产品 ID 只改这里。
 enum RemoteConfig {
     /// 后端地址（免 Key 模式）。必须 HTTPS。
-    /// 现在是临时隧道地址，隧道重连后域名会变——变了就在设置里改，或下发新版。
-    static let baseURL = "https://nwjmx-2409-8a2b-3c10-6ec0-c028-4ff0-7f07-77f5.run.pinggy-free.link"
+    /// 留空 = 默认「自带 Key」模式：不需要任何服务器，用户填自己的 Key 就能用。
+    /// 有固定域名后填在这里，才会切到免 Key + 订阅计数模式。
+    static let baseURL = ""
     static let weeklyProductID = "com.yourname.wingman.weekly"
     static let yearlyProductID = "com.yourname.wingman.yearly"
     /// 免费次数，仅用于本地文案展示；真实额度由服务端说了算。
@@ -83,11 +84,17 @@ struct Settings: Codable, Equatable {
             value = Settings()
         }
 
+        // 老版本存下来的占位域名（example.com）当作没配，否则界面会显示一台不存在的服务器
+        if let server = value.serverURL, server.contains("example.com") {
+            value.serverURL = nil
+        }
+
         // v15 一次性迁移：老版本里 serverURL 常被存成空串或占位域名，
         // 那样新内置地址永远不生效，键盘会一直报网络错误。只在首次运行时改一次。
+        // 内置地址为空时（默认自带 Key）不做迁移，免得把用户填的地址清掉。
         if !store.bool(forKey: migrationKey) {
             let current = value.serverURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if current.isEmpty || current.contains("example.com") {
+            if !RemoteConfig.baseURL.isEmpty, current.isEmpty || current.contains("example.com") {
                 value.serverURL = RemoteConfig.baseURL
                 value.save()
             }
@@ -99,5 +106,48 @@ struct Settings: Codable, Equatable {
     func save() {
         guard let data = try? JSONEncoder().encode(self) else { return }
         Settings.store.set(data, forKey: Settings.storageKey)
+    }
+}
+
+// MARK: - 会话草稿（多条收集）
+
+/// 收集进来的一条消息。iOS 剪贴板一次只能装一条，
+/// 所以用这个列表把「连续复制多条」攒起来，再一起交给军师。
+struct DraftLine: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var text: String
+    /// 这条是我说的还是对方说的，默认对方；点一下可切换
+    var mine = false
+}
+
+enum DraftStore {
+    private static let key = "wingman.draft"
+    /// 上限：太多条既超出模型上下文，也没必要
+    static let maxCount = 12
+    static let maxCharsPerLine = 300
+
+    static func load() -> [DraftLine] {
+        guard let data = Settings.store.data(forKey: key),
+              let lines = try? JSONDecoder().decode([DraftLine].self, from: data) else { return [] }
+        return lines
+    }
+
+    static func save(_ lines: [DraftLine]) {
+        guard let data = try? JSONEncoder().encode(lines) else { return }
+        Settings.store.set(data, forKey: key)
+    }
+
+    static func clear() {
+        Settings.store.removeObject(forKey: key)
+    }
+
+    /// 剪贴板文本洗一遍：去掉首尾空白、压掉多余空行、截断超长内容
+    static func sanitize(_ raw: String) -> String {
+        let collapsed = raw
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        return String(collapsed.prefix(maxCharsPerLine))
     }
 }
