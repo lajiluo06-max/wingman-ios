@@ -219,11 +219,17 @@ struct SettingsView: View {
                         .autocorrectionDisabled()
                 }
                 Section {
+                    Button {
+                        UIPasteboard.general.string = settings.apiKey
+                    } label: {
+                        Label("复制 Key 到剪贴板（给键盘用）", systemImage: "doc.on.doc")
+                    }
+                    .disabled(settings.apiKey.isEmpty)
                     Text("DeepSeek：https://api.deepseek.com/v1　模型 deepseek-chat")
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
                 } footer: {
-                    Text("Key 只存在本机，通过 App Group 共享给键盘，不会上传到我们服务器。")
+                    Text("免费签名下没有 App Group，App 与键盘各自存 Key。填好后点上面「复制 Key」，再去聊天里切到「军师」键盘 → 点 ⚙ → 「📋 从剪贴板读入」。Key 只存本机，不上传到我们服务器。")
                 }
             }
             .navigationTitle("设置")
