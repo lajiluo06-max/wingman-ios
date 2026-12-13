@@ -8,11 +8,15 @@ struct KeyboardRootView: View {
     let onSpace: () -> Void
     let onNextKeyboard: () -> Void
     let readClipboard: () -> String?
+    let hasFullAccess: () -> Bool
 
     @State private var options: [ReplyOption] = []
     @State private var isLoading = false
     @State private var errorText = ""
     @State private var showSettings = false
+    @State private var showManual = false
+    @State private var manualText = ""
+    @State private var fullAccess = false
     @State private var keyDraft = ""
     @State private var baseDraft = ""
     @State private var modelDraft = ""
@@ -22,20 +26,23 @@ struct KeyboardRootView: View {
          onNewline: @escaping () -> Void,
          onSpace: @escaping () -> Void,
          onNextKeyboard: @escaping () -> Void,
-         readClipboard: @escaping () -> String?) {
+         readClipboard: @escaping () -> String?,
+         hasFullAccess: @escaping () -> Bool) {
         self.onInsert = onInsert
         self.onDelete = onDelete
         self.onNewline = onNewline
         self.onSpace = onSpace
         self.onNextKeyboard = onNextKeyboard
         self.readClipboard = readClipboard
+        self.hasFullAccess = hasFullAccess
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             content
             keyRow
         }
+        .onAppear { fullAccess = hasFullAccess() }
         .padding(.horizontal, 10)
         .padding(.top, 8)
         .padding(.bottom, 6)
@@ -47,6 +54,49 @@ struct KeyboardRootView: View {
 
     @ViewBuilder
     private var content: some View {
+        VStack(spacing: 6) {
+            if !fullAccess && !showSettings {
+                Text("未开启「允许完全访问」→ 读不到剪贴板、也连不上网")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.orange)
+                    .cornerRadius(6)
+            }
+            mainArea
+            if showManual { manualArea }
+        }
+    }
+
+    @ViewBuilder
+    private var manualArea: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text("把聊天内容粘/打在这里，再点「军师」")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                Spacer()
+                Button("收起") { showManual = false }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.teal)
+            }
+            TextEditor(text: $manualText)
+                .font(.system(size: 12))
+                .frame(height: 74)
+                .padding(4)
+                .background(Color(uiColor: .secondarySystemBackground))
+                .cornerRadius(8)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(Color(uiColor: .systemGray4), lineWidth: 0.5)
+                )
+        }
+    }
+
+    @ViewBuilder
+    private var mainArea: some View {
         if showSettings {
             settingsPanel
         } else if isLoading {
@@ -75,9 +125,10 @@ struct KeyboardRootView: View {
                 Text("复制对方的消息")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.secondary)
-                Text("然后点下面的「军师」")
+                Text("然后点下面的「军师」｜读不到就点 ✎ 手动粘贴")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
                 if Settings.load().apiKey.isEmpty {
                     Text("首次使用：点左下 ⚙ 填 API Key")
                         .font(.system(size: 12))
@@ -164,6 +215,7 @@ struct KeyboardRootView: View {
         modelDraft = current.model
         errorText = ""
         options = []
+        showManual = false
         showSettings = true
     }
 
@@ -185,6 +237,10 @@ struct KeyboardRootView: View {
         HStack(spacing: 6) {
             iconButton("⚙", width: 34) { openSettings() }
             iconButton("🌐", width: 34) { onNextKeyboard() }
+            iconButton("✎", width: 34) {
+                showManual.toggle()
+                if showManual { fullAccess = hasFullAccess() }
+            }
 
             Button { generate() } label: {
                 Text("军师")
@@ -219,10 +275,23 @@ struct KeyboardRootView: View {
 
     private func generate() {
         guard !isLoading else { return }
-        let clip = (readClipboard() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        fullAccess = hasFullAccess()
+
+        let manual = manualText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clip = manual.isEmpty
+            ? (readClipboard() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            : manual
+
         guard !clip.isEmpty else {
             options = []
-            errorText = "剪贴板是空的：先在聊天里长按对方的消息 → 复制"
+            errorText = fullAccess
+                ? "没读到内容：先在聊天里长按对方消息 → 复制；或点 ✎ 直接粘贴"
+                : "剪贴板读不到（未开完全访问也行）：点 ✎ 手动粘贴，或去 设置>通用>键盘>键盘>军师 打开「允许完全访问」"
+            return
+        }
+        guard fullAccess else {
+            options = []
+            errorText = "连接大模型需要「允许完全访问」。设置>通用>键盘>键盘>军师 → 打开完全访问"
             return
         }
 
