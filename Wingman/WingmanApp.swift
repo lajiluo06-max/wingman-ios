@@ -741,6 +741,7 @@ struct PaywallView: View {
 struct SettingsView: View {
     @Binding var settings: Settings
     @Environment(\.dismiss) private var dismiss
+    @State private var copiedServer = false
 
     var body: some View {
         NavigationStack {
@@ -761,10 +762,38 @@ struct SettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+
+                    Button {
+                        // 键盘里打不了长地址，靠剪贴板传过去最省事
+                        UIPasteboard.general.string = settings.serverURL ?? RemoteConfig.baseURL
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        copiedServer = true
+                        Task {
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            await MainActor.run { copiedServer = false }
+                        }
+                    } label: {
+                        HStack {
+                            Text(copiedServer ? "已复制，去键盘 ⚙ 点「读入服务器地址」" : "复制服务器地址到剪贴板")
+                            Spacer()
+                            Image(systemName: copiedServer ? "checkmark" : "doc.on.doc")
+                                .foregroundStyle(copiedServer ? Color(uiColor: .systemGreen) : Color.accentColor)
+                        }
+                        .font(.system(size: 15))
+                    }
+
+                    HStack {
+                        Text("当前生效")
+                        Spacer()
+                        Text(Settings.hostLabel(settings.serverURL ?? RemoteConfig.baseURL))
+                            .font(.system(size: 14, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.system(size: 15))
                 } header: {
                     Text("服务器")
                 } footer: {
-                    Text("默认走我们的后端，模型成本由我们承担。改成你自己的地址可切到自建服务。清空则退回「自带 Key」模式。")
+                    Text("默认走我们的后端，模型成本由我们承担。键盘里必须填同一个地址，否则两边次数对不上。清空则退回「自带 Key」模式。")
                 }
 
                 Section {

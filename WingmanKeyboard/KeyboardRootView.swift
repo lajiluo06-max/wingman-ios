@@ -123,9 +123,9 @@ struct KeyboardRootView: View {
     private var statusText: String {
         if entitled { return "已订阅" }
         if !fullAccess { return "未开完全访问" }
-        if let left = freeLeft { return "免费 \(left) 次" }
+        if let left = freeLeft { return left > 0 ? "免费 \(left) 次" : "次数用完" }
         // 拉不到额度就说未知，不编一个「还剩 5 次」
-        return Settings.load().useBackend ? "次数未知" : "自带 Key"
+        return Settings.load().useBackend ? "次数未知" : "未连服务器"
     }
 
     // MARK: - 候选区 168
@@ -399,17 +399,33 @@ struct KeyboardRootView: View {
                 }
                 .buttonStyle(.plain)
 
-                Button {
-                    importServerFromClipboard()
-                } label: {
-                    Text("读入服务器地址（⌨ 剪贴板里的 http 链接）")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 22)
-                        .contentShape(Rectangle())
+                HStack(spacing: 6) {
+                    Button {
+                        importServerFromClipboard()
+                    } label: {
+                        Text("读入服务器地址")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 24)
+                            .background(Color(uiColor: .tertiarySystemFill),
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        // 剪贴板没东西时，一键回填内置默认地址
+                        serverDraft = RemoteConfig.baseURL
+                    } label: {
+                        Text("用默认")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 62, height: 24)
+                            .background(Color(uiColor: .tertiarySystemFill),
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
 
                 Button {
                     onDismiss()
@@ -437,6 +453,15 @@ struct KeyboardRootView: View {
                      : "设备标识：未取到")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .textSelection(.enabled)
+
+                // 与 App 设置页的「当前生效」对照，一致才说明两边连的是同一台服务器
+                Text("服务器：\(Settings.hostLabel(serverDraft))")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(serverDraft.isEmpty
+                                     ? Color(uiColor: .systemOrange)
+                                     : Color(uiColor: .tertiaryLabel))
                     .frame(maxWidth: .infinity, alignment: .center)
                     .textSelection(.enabled)
 

@@ -3,8 +3,9 @@ import UIKit
 
 /// 上架相关常量：换服务器 / 产品 ID 只改这里。
 enum RemoteConfig {
-    /// 后端地址（免 Key 模式）。上线前替换成你自己的域名，必须 HTTPS。
-    static let baseURL = "https://wingman-api.example.com"
+    /// 后端地址（免 Key 模式）。必须 HTTPS。
+    /// 现在是临时隧道地址，重启隧道后域名会变——变了下发新版或让用户在设置里改。
+    static let baseURL = "https://5bc52aceaae3ce.app.lhr.life"
     static let weeklyProductID = "com.yourname.wingman.weekly"
     static let yearlyProductID = "com.yourname.wingman.yearly"
     /// 免费次数，仅用于本地文案展示；真实额度由服务端说了算。
@@ -46,10 +47,24 @@ struct Settings: Codable, Equatable {
 
     static var deviceIdAvailable: Bool { !deviceId.isEmpty }
 
+    /// 界面核对用：App 与键盘显示的 host 一致，才说明两边填的是同一台服务器。
+    static func hostLabel(_ raw: String?) -> String {
+        let value = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, let host = URL(string: value)?.host else { return "未设置" }
+        return host
+    }
+
     /// 是否走后端（免 Key）模式
+    /// 占位域名 / 非 https 一律当作「没配」：否则首开必然撞网络错误，还找不到原因。
     var useBackend: Bool {
-        guard let server = serverURL?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
-        return !server.isEmpty && URL(string: server) != nil
+        guard let server = serverURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !server.isEmpty,
+              !server.contains("example.com"),
+              let url = URL(string: server),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              url.host != nil else { return false }
+        return true
     }
 
     var backendURL: URL? {
