@@ -49,7 +49,7 @@ final class SubscriptionStore: ObservableObject {
     /// 以 Apple 的本地凭据为准，服务端只做记账
     func refreshEntitlements() async {
         var active = false
-        for await result in Transaction.currentEntitlements {
+        for await result in StoreKit.Transaction.currentEntitlements {
             guard case .verified(let tx) = result else { continue }
             guard tx.revocationDate == nil else { continue }
             if let expiry = tx.expirationDate, expiry < Date() { continue }
@@ -103,7 +103,7 @@ final class SubscriptionStore: ObservableObject {
         message = entitled ? "已恢复订阅" : "没有找到可恢复的订阅"
     }
 
-    private func report(_ tx: Transaction) async {
+    private func report(_ tx: StoreKit.Transaction) async {
         guard let backend else { return }
         try? await backend.verifyPurchase(
             transactionId: String(tx.id),
