@@ -1,7 +1,5 @@
 import SwiftUI
 import UIKit
-import Vision
-import ImageIO
 
 /// 键盘面板：390 × 268。高度算式 8 + 22 + 6 + 168 + 6 + 42 + 16 = 268。
 struct KeyboardRootView: View {
@@ -41,7 +39,7 @@ struct KeyboardRootView: View {
     @State private var draft: [DraftLine] = []
     /// 刚复制过的话术，用来把图标变成对勾
     @State private var copiedText = ""
-    /// 图片识别中
+    /// 存图中
     @State private var isCollecting = false
 
     init(onInsert: @escaping (String) -> Void,
@@ -220,7 +218,7 @@ struct KeyboardRootView: View {
                     Text(fullAccess ? "复制消息或截屏，点下面收集" : "先打开「允许完全访问」")
                         .font(.system(size: 13))
                         .foregroundStyle(Color(uiColor: .secondaryLabel))
-                    Text("可连续收，图片会自动认出文字")
+                    Text("可连续收，截图原样给模型看")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Color(uiColor: .secondaryLabel))
                 }
@@ -251,7 +249,7 @@ struct KeyboardRootView: View {
                         Image(systemName: "plus.circle.fill")
                             .font(.system(size: 13, weight: .semibold))
                     }
-                    Text(isCollecting ? "识别图片…"
+                    Text(isCollecting ? "读取图片…"
                          : (draft.isEmpty ? "收集剪贴板内容" : "再收一条"))
                         .font(.system(size: 13, weight: .semibold))
                 }
@@ -271,22 +269,26 @@ struct KeyboardRootView: View {
 
     private func draftRow(_ line: DraftLine) -> some View {
         HStack(spacing: 6) {
-            Button {
-                toggleSpeaker(line.id)
-            } label: {
-                Text(line.mine ? "我" : "TA")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(line.mine ? Color.white : Color.accentColor)
-                    .frame(width: 26, height: 18)
-                    .background(line.mine ? Color.accentColor : Color.accentColor.opacity(0.14),
-                                in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-            }
-            .buttonStyle(.plain)
-
             if line.image {
-                Image(systemName: "photo")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                // 图片行没有「谁说的」，用图标占住同一个宽度，列表左边缘不乱
+                Image(systemName: "photo.fill")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 26, height: 18)
+                    .background(Color.accentColor.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            } else {
+                Button {
+                    toggleSpeaker(line.id)
+                } label: {
+                    Text(line.mine ? "我" : "TA")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(line.mine ? Color.white : Color.accentColor)
+                        .frame(width: 26, height: 18)
+                        .background(line.mine ? Color.accentColor : Color.accentColor.opacity(0.14),
+                                    in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
 
             Text(line.text)
@@ -983,7 +985,7 @@ struct KeyboardRootView: View {
         let images = draft.compactMap { $0.imageFile }.compactMap { ImageStore.data(named: $0) }
         let textLines = draft.filter { $0.imageFile == nil }
 
-        // 优先级：收集好的多条 > 手动粘贴 > 剪贴板单条
+        // 优先级：收集好的文字 > 手动粘贴 > 剪贴板单条；截图单独作为附件发
         let clip: String
         if !textLines.isEmpty {
             clip = textLines.map { ($0.mine ? "我：" : "TA：") + $0.text }.joined(separator: "\n")
@@ -992,8 +994,8 @@ struct KeyboardRootView: View {
         } else if images.isEmpty {
             clip = (readClipboard() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         } else {
-            // 只收了图没有文字：给模型一句占位，正文靠图片本身
-            clip = "（这段聊天只发了图片，没有文字）"
+            // 只有截图：正文交给图片，这里只放一句说明
+            clip = "（这段聊天以截图形式附在下面，请直接看图里的对话）"
         }
 
         guard !clip.isEmpty else {
@@ -1009,7 +1011,9 @@ struct KeyboardRootView: View {
             return
         }
 
-        let conversation = ChatParser.normalize(clip)
+        // 纯截图时不要把占位说明塞进对话正文，否则模型会以为对方说了这句话
+        let onlyImages = !images.isEmpty && textLines.isEmpty && manual.isEmpty
+        let conversation = onlyImages ? clip : ChatParser.normalize(clip)
         let want = intents.isEmpty
             ? ""
             : "用户这次希望的方向：" + intents.sorted().joined(separator: "、")
@@ -1072,7 +1076,7 @@ struct KeyboardRootView: View {
         fullAccess = hasFullAccess()
     }
 
-    /// 把剪贴板当前内容追加进草稿。文字直接收，图片先认出文字再收。
+    /// 把剪贴板当前内容追加进草稿。文字直接收，图片存原图。
     /// 同一条重复复制不会重复加入。
     private func collectFromClipboard() {
         fullAccess = hasFullAccess()
@@ -1111,42 +1115,29 @@ struct KeyboardRootView: View {
         errorText = "剪贴板是空的：复制一条消息，或截屏后点「拷贝」再收"
     }
 
-    /// 图片 → 原图落盘（模型可直接看）+ 端上 OCR 出文字（补充说话人结构）。
+    /// 图片 → 原图落盘，草稿里只留一条「截图 N」。
+    /// 不做端上 OCR：认错一两个字（时间、表情、断句）就会把整段意思带偏，
+    /// 而模型本身能直接看图，看得比 OCR 准。所以原图直接给它。
     private func collectImage(_ image: UIImage) {
         isCollecting = true
         errorText = ""
         DispatchQueue.global(qos: .userInitiated).async {
             let fileName = ImageStore.save(image)
-            let lines = ChatOCR.extract(from: image)
             DispatchQueue.main.async {
                 isCollecting = false
+                guard let fileName else {
+                    errorText = "这张图没存下来，换一张试试"
+                    return
+                }
                 guard draft.count < DraftStore.maxCount else {
                     errorText = "最多 \(DraftStore.maxCount) 条，先清空或删几条"
                     return
                 }
-                if let fileName {
-                    draft.append(DraftLine(text: "截图原图", mine: false, image: true, imageFile: fileName))
-                }
-                var added = 0
-                for line in lines {
-                    guard draft.count < DraftStore.maxCount else { break }
-                    guard !draft.contains(where: { $0.text == line.text }) else { continue }
-                    draft.append(DraftLine(text: line.text, mine: line.mine, image: true))
-                    added += 1
-                }
-                guard fileName != nil || added > 0 else {
-                    errorText = "这张图没存下来也没认出文字，换一张试试"
-                    return
-                }
+                let index = draft.filter { $0.imageFile != nil }.count + 1
+                draft.append(DraftLine(text: "截图 \(index)", mine: false, image: true, imageFile: fileName))
                 DraftStore.save(draft)
                 options = []
-                if added == 0 {
-                    errorText = "已附原图（图里没有文字，模型会直接看图）"
-                } else if added < lines.count {
-                    errorText = "认出 \(lines.count) 条，收了 \(added) 条（超出上限或重复）"
-                } else {
-                    errorText = ""
-                }
+                errorText = ""
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
         }
@@ -1174,201 +1165,5 @@ private struct KeyPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.6 : 1)
-    }
-}
-
-// MARK: - 截图 OCR
-
-/// 从聊天截图里把文字按从上到下抠出来，并按左右位置猜说话人。
-/// 全部在端上跑（系统 Vision），不花模型 token，也不需要视觉模型。
-enum ChatOCR {
-    struct Line {
-        var text: String
-        var mine: Bool
-    }
-
-    static func extract(from image: UIImage) -> [Line] {
-        let prepared = downscale(image)
-        guard let cgImage = prepared.cgImage else { return [] }
-
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
-        request.usesLanguageCorrection = true
-
-        let handler = VNImageRequestHandler(cgImage: cgImage,
-                                            orientation: cgOrientation(prepared.imageOrientation),
-                                            options: [:])
-        do {
-            try handler.perform([request])
-        } catch {
-            return []
-        }
-        guard let observations = request.results, !observations.isEmpty else { return [] }
-
-        // 归一化坐标原点在左下角：y 越大越靠上
-        var items: [(text: String, minX: CGFloat, maxX: CGFloat, y: CGFloat)] = []
-        for observation in observations {
-            guard let candidate = observation.topCandidates(1).first else { continue }
-            // 置信度太低的多半是头像、贴纸上的花字、背景噪声
-            guard candidate.confidence >= 0.25 else { continue }
-            let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
-            let box = observation.boundingBox
-            guard !isChrome(text, box: box) else { continue }
-            items.append((text, box.minX, box.maxX, box.midY))
-        }
-        guard !items.isEmpty else { return [] }
-        items.sort { $0.y > $1.y }
-
-        // 第一步：只按几何位置把「同一段文字折行」拼起来——行距近，且左边缘或右边缘对齐。
-        // 这一步故意不看说话人：说话人要等整段拼完再判，否则一条长消息的中间行
-        // （左边也顶到屏幕边）会被误判成对方的，整段就被切碎了。
-        var blocks: [[(text: String, minX: CGFloat, maxX: CGFloat, y: CGFloat)]] = []
-        for item in items {
-            if var last = blocks.last,
-               let tail = last.last,
-               tail.y - item.y < 0.030,
-               abs(tail.minX - item.minX) < 0.05 || abs(tail.maxX - item.maxX) < 0.05 {
-                last.append(item)
-                blocks[blocks.count - 1] = last
-            } else {
-                blocks.append([item])
-            }
-        }
-
-        // 第二步：整段判说话人。右气泡一定顶到屏幕右边，左气泡一定贴左边，
-        // 中间地带（系统提示、居中内容）沿用上一条。
-        var lines: [Line] = []
-        var lastSide = false
-        for block in blocks {
-            let minX = block.map { $0.minX }.min() ?? 0
-            let maxX = block.map { $0.maxX }.max() ?? 0
-            let mine: Bool
-            if maxX > 0.86 {
-                mine = true
-            } else if minX < 0.20 {
-                mine = false
-            } else {
-                mine = lastSide
-            }
-            lastSide = mine
-            var text = ""
-            for piece in block {
-                text = text.isEmpty ? piece.text : text + join(text, piece.text)
-            }
-            lines.append(Line(text: text, mine: mine))
-        }
-
-        // 第三步：相邻重复（同一句被识别两遍）只留一条
-        var deduped: [Line] = []
-        for line in lines where deduped.last?.text != line.text {
-            deduped.append(line)
-        }
-        return deduped
-    }
-
-    /// 键盘扩展内存有限，先把长边压到 1600 再识别，速度和准确率都够
-    private static func downscale(_ image: UIImage, maxDimension: CGFloat = 1600) -> UIImage {
-        let size = image.size
-        let longest = max(size.width, size.height)
-        guard longest > maxDimension, longest > 0 else { return image }
-        let ratio = maxDimension / longest
-        let target = CGSize(width: size.width * ratio, height: size.height * ratio)
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: target))
-        }
-    }
-
-    private static func join(_ left: String, _ right: String) -> String {
-        guard let tail = left.last, let head = right.first else { return right }
-        // 英文之间补空格，中文直接连
-        if tail.isASCII, head.isASCII, tail.isLetter || tail.isNumber, head.isLetter || head.isNumber {
-            return " " + right
-        }
-        return right
-    }
-
-    private static func cgOrientation(_ orientation: UIImage.Orientation) -> CGImagePropertyOrientation {
-        switch orientation {
-        case .up: return .up
-        case .down: return .down
-        case .left: return .left
-        case .right: return .right
-        case .upMirrored: return .upMirrored
-        case .downMirrored: return .downMirrored
-        case .leftMirrored: return .leftMirrored
-        case .rightMirrored: return .rightMirrored
-        @unknown default: return .up
-        }
-    }
-
-    /// 界面文字（时间、按钮、状态栏）不是聊天内容，混进上下文会干扰判断
-    private static let chromeWords: Set<String> = [
-        "发送", "说点什么", "在线", "对方正在输入", "按住 说话", "按住说话",
-        "取消", "军师", "空格", "清空", "再收一条", "收集剪贴板内容",
-        "返回", "更多", "搜索", "语音", "表情", "图片", "相册", "拍照", "红包",
-        // 长按菜单：截图里如果带着弹出的菜单，这些也会被认出来
-        "回复", "删除", "反馈", "添加表情", "转发", "收藏", "复制", "编辑", "多选",
-        "举报", "拉黑", "撤回", "已读", "未读", "送达", "语音通话", "视频通话"
-    ]
-
-    /// 只要出现就一定不是聊天内容的长句（输入框占位符之类）
-    private static let placeholderFragments: [String] = [
-        "说点什么", "按住 说话", "按住说话", "对方正在输入", "正在输入", "发送消息", "发消息"
-    ]
-
-    /// 系统状态 / 网络标识
-    private static let systemTokens: Set<String> = [
-        "5G", "4G", "LTE", "WiFi", "WIFI", "WLAN", "无线局域网", "蜂窝网络", "飞行模式"
-    ]
-
-    /// 界面文字过滤：既看文字长什么样，也看它在图里的位置。
-    /// 位置是最可靠的信号——顶部 5% 一定是系统状态栏，底部 9% 一定是输入栏，
-    /// 这两个区域里的字无论写什么都不是聊天内容。
-    private static func isChrome(_ text: String, box: CGRect) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return true }
-
-        // 1) 位置：状态栏 / 输入栏
-        if box.midY > 0.945 { return true }
-        if box.midY < 0.085 { return true }
-
-        // 2) 固定界面词
-        if chromeWords.contains(trimmed) { return true }
-        for fragment in placeholderFragments where trimmed.contains(fragment) {
-            if trimmed.count <= 14 { return true }
-        }
-
-        // 3) 时间 / 日期分隔：12:34、昨天 21:30、2026年12月8日、星期一
-        if trimmed.range(of: #"^(\d{1,2}[:：]\d{2}([:：]\d{2})?|\d{4}[年/.-]\d{1,2}[月/.-]\d{1,2}日?|\d{1,2}月\d{1,2}日|昨天.*|今天.*|前天.*|刚刚.*|星期[一二三四五六日天].*)$"#,
-                         options: .regularExpression) != nil {
-            return true
-        }
-
-        // 4) App 名和时间粘在一起：「Soul 16:411」「微信 09:2」
-        if trimmed.range(of: #"^[A-Za-z][A-Za-z\s·.]{0,12}\d{1,2}[:：]\d{2}\d*$"#,
-                         options: .regularExpression) != nil {
-            return true
-        }
-
-        // 5) 系统指标：98 分 / 100% / 12 km
-        if trimmed.range(of: #"^\d{1,3}\s*(分|%|％)$"#, options: .regularExpression) != nil { return true }
-        if trimmed.range(of: #"^\d{1,3}\s*(km|m|GB|MB|KB)$"#,
-                         options: [.regularExpression, .caseInsensitive]) != nil { return true }
-        if systemTokens.contains(trimmed) { return true }
-
-        // 6) 纯数字 / 纯标点
-        if trimmed.allSatisfy({ !$0.isLetter && !$0.isNumber }) { return true }
-        if trimmed.allSatisfy({ $0.isNumber || $0.isWhitespace }) { return true }
-
-        // 7) 标题栏：顶部 12% 里的纯英文短词（App 名、返回、More）
-        if box.midY > 0.88, trimmed.count <= 12,
-           trimmed.range(of: #"^[A-Za-z][A-Za-z\s·.]*$"#, options: .regularExpression) != nil {
-            return true
-        }
-
-        return false
     }
 }
