@@ -22,9 +22,15 @@ struct Settings: Codable, Equatable {
     /// 深度思考：更准但更慢，键盘里默认关。
     /// 用 Optional 是为了让老配置（没有这个字段）也能解码，不会整份设置回退成默认值、把 Key 丢掉。
     var deepThinking: Bool?
+    /// 切到键盘时自动读剪贴板里的新截图并直接生成（默认开）。
+    /// Optional 同上：老配置解码成 nil 时按默认值处理。
+    var autoShot: Bool?
     /// 有值 = 走后端订阅模式（免 Key）；nil = 走自带 Key 模式。
     /// 老版本存下来的配置里没有这个字段，解码为 nil，正好保持原行为。
     var serverURL: String? = RemoteConfig.baseURL
+
+    /// 自动读截图：没设置过就当开
+    var autoShotOn: Bool { autoShot ?? true }
 
     /// 主 App 与键盘扩展共用。付费账号可启用 App Group；免费签名下两边各存一份。
     static let appGroupID = "group.com.yourname.wingman"
