@@ -131,7 +131,7 @@ struct DraftLine: Codable, Identifiable, Equatable {
     var text: String
     /// 这条是我说的还是对方说的，默认对方；点一下可切换
     var mine = false
-    /// 是不是从图片里认出来的（界面上打个图标）
+    /// 这一条来自图片（界面上显示相机图标，不显示 TA/我）
     var image = false
     /// 有值 = 这一条代表一张附带的原图（文件名），文字部分不进对话正文，图片单独发给模型
     var imageFile: String?
@@ -139,7 +139,7 @@ struct DraftLine: Codable, Identifiable, Equatable {
 
 enum DraftStore {
     private static let key = "wingman.draft"
-    /// 上限：一张截图可能一次带进七八条，所以给宽一点
+    /// 上限：连着截十几张图也够用
     static let maxCount = 20
     static let maxCharsPerLine = 300
 
