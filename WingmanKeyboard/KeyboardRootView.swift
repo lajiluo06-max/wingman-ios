@@ -458,10 +458,12 @@ struct KeyboardRootView: View {
 
                 // 与 App 设置页的「当前生效」对照，一致才说明两边连的是同一台服务器
                 Text("服务器：\(Settings.hostLabel(serverDraft))")
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(serverDraft.isEmpty
                                      ? Color(uiColor: .systemOrange)
                                      : Color(uiColor: .tertiaryLabel))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .textSelection(.enabled)
 
