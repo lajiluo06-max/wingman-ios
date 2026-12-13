@@ -18,14 +18,22 @@ enum PromptBuilder {
     options 固定 3 条，每条中文 8–30 字、英文 4–18 词；text 可直接原样发送，不带引号不带解释。
     """
 
-    /// conversation 是已经整理成「我：/TA：」的对话文本
+    /// conversation 是已经整理成「我：/TA：」的对话文本；纯截图时是一句占位说明
     static func user(conversation: String, extra: String, imageCount: Int = 0) -> String {
+        let body = conversation.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 纯截图时不写「聊天记录」标题，免得模型去找一段并不存在的文字
+        let pureImage = imageCount > 0 && body.hasPrefix("（这段聊天以截图形式")
         var lines: [String] = []
-        lines.append("【聊天记录】按时间顺序（我=用户，TA=对方）：")
-        lines.append(conversation.trimmingCharacters(in: .whitespacesAndNewlines))
+        if !pureImage {
+            lines.append("【聊天记录】按时间顺序（我=用户，TA=对方）：")
+            lines.append(body)
+        }
         if imageCount > 0 {
             lines.append("")
-            lines.append("【附带 \(imageCount) 张截图】这些图就是这段聊天原本的画面。请以图为准：核对语气、表情、以及文字识别可能出错的地方；图里的自拍、美食、表情包、分享内容也要纳入判断。")
+            lines.append("【附带 \(imageCount) 张截图】这些图就是这段聊天的原始画面，请以图里的内容为准。"
+                         + "按气泡位置判断谁在说话：靠右（或绿色、蓝色）是用户本人，靠左（或白色、灰色）是对方；"
+                         + "时间、系统提示、按钮不算聊天内容。图里的语气、表情、表情包、自拍、分享的内容都要纳入判断。"
+                         + "如果上面的文字和图片有冲突，以图片为准。")
         }
         let trimmed = extra.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
