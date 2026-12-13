@@ -1,9 +1,20 @@
 import UIKit
 import SwiftUI
 
+extension Notification.Name {
+    /// 键盘每次弹出时发一次
+    static let wingmanDidAppear = Notification.Name("wingman.keyboard.didAppear")
+}
+
 final class KeyboardViewController: UIInputViewController {
 
     private var host: UIHostingController<KeyboardRootView>?
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // 每次键盘弹出都通知一次：界面据此看剪贴板里有没有新截图，有就直接生成
+        NotificationCenter.default.post(name: .wingmanDidAppear, object: nil)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
