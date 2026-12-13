@@ -128,7 +128,20 @@ struct KeyboardRootView: View {
                 }
                 .padding(.horizontal, 1)
             }
-            .frame(maxHeight: 150)
+            .frame(maxHeight: 132)
+
+            Button {
+                showIntents = false
+                showManual = true
+                if showManual { fullAccess = hasFullAccess() }
+            } label: {
+                Label("不想复制？手动粘贴聊天记录", systemImage: "doc.on.clipboard")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.teal)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 26)
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -202,7 +215,7 @@ struct KeyboardRootView: View {
                 Text("复制对方的消息")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.secondary)
-                Text("然后点下面的「军师」｜读不到就点 📋 手动粘贴")
+                Text("然后点「军师」；想改方向点右侧 ▾")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -413,50 +426,55 @@ struct KeyboardRootView: View {
 
     private var keyRow: some View {
         HStack(spacing: 5) {
-            symbolButton("gearshape.fill", width: 32) { openSettings() }
-            symbolButton("globe", width: 32) { onNextKeyboard() }
-            symbolButton("doc.on.clipboard", width: 32) {
-                showManual.toggle()
-                showIntents = false
-                if showManual { fullAccess = hasFullAccess() }
-            }
-            Button {
-                showIntents.toggle()
-                showManual = false
-                if showIntents { fullAccess = hasFullAccess() }
-            } label: {
-                Image(systemName: "scope")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(intents.isEmpty ? Color(uiColor: .label) : .white)
-                    .frame(width: 32, height: 40)
-                    .background(intents.isEmpty
-                                ? Color(uiColor: .secondarySystemBackground)
-                                : Color.teal)
-                    .cornerRadius(9)
-            }
-            .buttonStyle(.plain)
+            symbolButton("gearshape.fill", width: 30) { openSettings() }
+            symbolButton("globe", width: 30) { onNextKeyboard() }
 
-            Button { generate() } label: {
-                HStack(spacing: 5) {
-                    if isLoading {
-                        ProgressView()
-                            .tint(.white)
-                            .scaleEffect(0.7)
+            // 军师（主按钮）+ 右侧小三角（选方向），合成一个胶囊，省一个位置
+            HStack(spacing: 0) {
+                Button { generate() } label: {
+                    HStack(spacing: 5) {
+                        if isLoading {
+                            ProgressView()
+                                .tint(.white)
+                                .scaleEffect(0.65)
+                        }
+                        Text(isLoading ? "想问…" : "军师")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.white)
                     }
-                    Text(isLoading ? "想问…" : "军师")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background(
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(Color.teal.opacity(isLoading ? 0.6 : 1))
-                )
-            }
-            .buttonStyle(.plain)
+                .buttonStyle(.plain)
 
-            textButton("空格", width: 44) { onSpace() }
+                Rectangle()
+                    .fill(Color.white.opacity(0.3))
+                    .frame(width: 1, height: 18)
+
+                Button {
+                    showIntents.toggle()
+                    showManual = false
+                    if showIntents { fullAccess = hasFullAccess() }
+                } label: {
+                    HStack(spacing: 2) {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .bold))
+                        if !intents.isEmpty {
+                            Text("\(intents.count)")
+                                .font(.system(size: 11, weight: .bold))
+                        }
+                    }
+                    .foregroundColor(.white)
+                    .frame(width: intents.isEmpty ? 26 : 34, height: 40)
+                }
+                .buttonStyle(.plain)
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(Color.teal.opacity(isLoading ? 0.6 : 1))
+            )
+
+            textButton("空格", width: 46) { onSpace() }
             symbolButton("delete.left", width: 36) { onDelete() }
 
             Button { options = []; onSend() } label: {
@@ -467,17 +485,17 @@ struct KeyboardRootView: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .foregroundColor(.teal)
-                .frame(width: 56, height: 40)
+                .frame(width: 58, height: 40)
                 .background(Color(uiColor: .secondarySystemBackground))
                 .cornerRadius(9)
                 .overlay(
                     RoundedRectangle(cornerRadius: 9)
-                        .stroke(Color.teal.opacity(0.55), lineWidth: 1)
+                        .stroke(Color.teal.opacity(0.5), lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
 
-            symbolButton("keyboard.chevron.compact.down", width: 32) { onDismiss() }
+            symbolButton("keyboard.chevron.compact.down", width: 30) { onDismiss() }
         }
     }
 
