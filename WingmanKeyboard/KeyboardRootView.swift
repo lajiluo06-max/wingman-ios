@@ -32,6 +32,7 @@ struct KeyboardRootView: View {
     @State private var baseDraft = ""
     @State private var modelDraft = ""
     @State private var serverDraft = ""
+    @State private var deepThinkDraft = false
     @State private var appeared = true
     @State private var breathing = false
     @State private var freeLeft: Int?
@@ -559,6 +560,34 @@ struct KeyboardRootView: View {
                 field("Base URL", text: $baseDraft)
                 field("模型", text: $modelDraft)
 
+                // 思考模式默认关：键盘里等 10 秒以上没法用
+                Button {
+                    deepThinkDraft.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("深度思考")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color(uiColor: .label))
+                        Text(deepThinkDraft ? "开 · 更准但慢" : "关 · 快")
+                            .font(.system(size: 11))
+                            .foregroundStyle(deepThinkDraft
+                                             ? Color.accentColor
+                                             : Color(uiColor: .secondaryLabel))
+                        Spacer(minLength: 0)
+                        Image(systemName: deepThinkDraft ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(deepThinkDraft
+                                             ? Color.accentColor
+                                             : Color(uiColor: .tertiaryLabel))
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .background(Color(uiColor: .tertiarySystemFill),
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
                 Button {
                     importKeyFromClipboard()
                 } label: {
@@ -830,6 +859,7 @@ struct KeyboardRootView: View {
         baseDraft = current.baseURL
         modelDraft = current.model
         serverDraft = current.serverURL ?? ""
+        deepThinkDraft = current.deepThinking ?? false
     }
 
     private func refreshQuota() {
@@ -857,6 +887,7 @@ struct KeyboardRootView: View {
         baseDraft = current.baseURL
         modelDraft = current.model
         serverDraft = current.serverURL ?? ""
+        deepThinkDraft = current.deepThinking ?? false
         errorText = ""
         probeText = ""
         showManual = false
@@ -872,7 +903,8 @@ struct KeyboardRootView: View {
         let server = serverDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         config.apiKey = key
         config.baseURL = base.isEmpty ? "https://api.deepseek.com/v1" : base
-        config.model = model.isEmpty ? "deepseek-chat" : model
+        config.model = model.isEmpty ? "deepseek-flash" : model
+        config.deepThinking = deepThinkDraft
         // 清空 = 退回自带 Key 直连模式，这是有意为之
         config.serverURL = server.isEmpty ? nil : server
         config.save()
@@ -947,14 +979,21 @@ struct KeyboardRootView: View {
         needsSubscription = false
 
         let manual = manualText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 附带的原图：草稿里带 imageFile 的那几条，读成二进制一起发
+        let images = draft.compactMap { $0.imageFile }.compactMap { ImageStore.data(named: $0) }
+        let textLines = draft.filter { $0.imageFile == nil }
+
         // 优先级：收集好的多条 > 手动粘贴 > 剪贴板单条
         let clip: String
-        if !draft.isEmpty {
-            clip = draft.map { ($0.mine ? "我：" : "TA：") + $0.text }.joined(separator: "\n")
+        if !textLines.isEmpty {
+            clip = textLines.map { ($0.mine ? "我：" : "TA：") + $0.text }.joined(separator: "\n")
         } else if !manual.isEmpty {
             clip = manual
-        } else {
+        } else if images.isEmpty {
             clip = (readClipboard() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            // 只收了图没有文字：给模型一句占位，正文靠图片本身
+            clip = "（这段聊天只发了图片，没有文字）"
         }
 
         guard !clip.isEmpty else {
@@ -983,7 +1022,7 @@ struct KeyboardRootView: View {
         Task {
             do {
                 let result = try await LLMClient(settings: Settings.load())
-                    .suggest(conversation: conversation, extra: want)
+                    .suggest(conversation: conversation, extra: want, images: images)
                 await MainActor.run {
                     options = result.options
                     isLoading = false
@@ -1072,18 +1111,21 @@ struct KeyboardRootView: View {
         errorText = "剪贴板是空的：复制一条消息，或截屏后点「拷贝」再收"
     }
 
-    /// 图片 → 端上 OCR → 按左右位置判断说话人 → 逐条并入上下文。
-    /// 用系统 Vision，不花模型 token，也不需要视觉模型。
+    /// 图片 → 原图落盘（模型可直接看）+ 端上 OCR 出文字（补充说话人结构）。
     private func collectImage(_ image: UIImage) {
         isCollecting = true
         errorText = ""
         DispatchQueue.global(qos: .userInitiated).async {
+            let fileName = ImageStore.save(image)
             let lines = ChatOCR.extract(from: image)
             DispatchQueue.main.async {
                 isCollecting = false
-                guard !lines.isEmpty else {
-                    errorText = "图里没认出文字：截聊天列表比截单张图更好用"
+                guard draft.count < DraftStore.maxCount else {
+                    errorText = "最多 \(DraftStore.maxCount) 条，先清空或删几条"
                     return
+                }
+                if let fileName {
+                    draft.append(DraftLine(text: "截图原图", mine: false, image: true, imageFile: fileName))
                 }
                 var added = 0
                 for line in lines {
@@ -1092,15 +1134,19 @@ struct KeyboardRootView: View {
                     draft.append(DraftLine(text: line.text, mine: line.mine, image: true))
                     added += 1
                 }
-                guard added > 0 else {
-                    errorText = "这些内容已经在上下文里了"
+                guard fileName != nil || added > 0 else {
+                    errorText = "这张图没存下来也没认出文字，换一张试试"
                     return
                 }
                 DraftStore.save(draft)
                 options = []
-                errorText = added < lines.count
-                    ? "认出 \(lines.count) 条，收了 \(added) 条（超出上限或重复）"
-                    : ""
+                if added == 0 {
+                    errorText = "已附原图（图里没有文字，模型会直接看图）"
+                } else if added < lines.count {
+                    errorText = "认出 \(lines.count) 条，收了 \(added) 条（超出上限或重复）"
+                } else {
+                    errorText = ""
+                }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
         }
@@ -1114,6 +1160,9 @@ struct KeyboardRootView: View {
     }
 
     private func removeDraft(_ id: UUID) {
+        if let line = draft.first(where: { $0.id == id }), let file = line.imageFile {
+            ImageStore.delete(named: file)
+        }
         draft.removeAll { $0.id == id }
         DraftStore.save(draft)
     }
