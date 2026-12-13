@@ -24,6 +24,8 @@ struct Settings: Codable, Equatable {
     /// 主 App 与键盘扩展共用。付费账号可启用 App Group；免费签名下两边各存一份。
     static let appGroupID = "group.com.yourname.wingman"
     private static let storageKey = "wingman.settings"
+    /// v15 一次性迁移标记：老版本存成「空地址 / 占位域名」的，补上内置地址
+    private static let migrationKey = "wingman.settings.migrated.v15"
 
     static var hasAppGroup: Bool {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) != nil
@@ -73,11 +75,25 @@ struct Settings: Codable, Equatable {
     }
 
     static func load() -> Settings {
+        var value: Settings
         if let data = store.data(forKey: storageKey),
-           let value = try? JSONDecoder().decode(Settings.self, from: data) {
-            return value
+           let decoded = try? JSONDecoder().decode(Settings.self, from: data) {
+            value = decoded
+        } else {
+            value = Settings()
         }
-        return Settings()
+
+        // v15 一次性迁移：老版本里 serverURL 常被存成空串或占位域名，
+        // 那样新内置地址永远不生效，键盘会一直报网络错误。只在首次运行时改一次。
+        if !store.bool(forKey: migrationKey) {
+            let current = value.serverURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if current.isEmpty || current.contains("example.com") {
+                value.serverURL = RemoteConfig.baseURL
+                value.save()
+            }
+            store.set(true, forKey: migrationKey)
+        }
+        return value
     }
 
     func save() {
