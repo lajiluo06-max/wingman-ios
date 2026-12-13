@@ -26,6 +26,9 @@ final class KeyboardViewController: UIInputViewController {
             },
             readClipboard: {
                 UIPasteboard.general.string
+            },
+            hasFullAccess: { [weak self] in
+                self?.hasFullAccess ?? false
             }
         )
 
