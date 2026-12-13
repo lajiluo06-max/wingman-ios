@@ -265,7 +265,9 @@ struct RemoteClient {
         do {
             (data, response) = try await LLMClient.session.data(for: request)
         } catch {
-            throw LLMError.network(error.localizedDescription)
+            // 带上 host：地址填错 / 隧道挂了，一眼能看出是连哪台机器失败
+            let host = baseURL.host ?? baseURL.absoluteString
+            throw LLMError.network("连不上 \(host)（\(error.localizedDescription)）")
         }
 
         let code = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -314,7 +316,13 @@ struct RemoteClient {
         request.httpMethod = "GET"
         request.timeoutInterval = 20
         request.setValue(Settings.deviceId, forHTTPHeaderField: "X-Device-Id")
-        let (data, response) = try await LLMClient.session.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await LLMClient.session.data(for: request)
+        } catch {
+            throw LLMError.network("连不上 \(baseURL.host ?? "")")
+        }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw LLMError.http((response as? HTTPURLResponse)?.statusCode ?? -1, "")
         }
