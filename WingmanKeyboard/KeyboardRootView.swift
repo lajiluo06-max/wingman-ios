@@ -36,7 +36,12 @@ struct KeyboardRootView: View {
     @State private var autoShotDraft = true
     /// 相册读取权限状态：没授权时界面上给一个授权按钮
     @State private var photoAuth: PHAuthorizationStatus = .notDetermined
-    private static let lastShotKey = "wingman.lastShotAsset"
+    /// 已用到哪一刻的截图：比这个时间更早的都不再自动收
+    private static let shotFloorKey = "wingman.shotFloor"
+    /// 正在从相册取图，防止连点/多次通知同时取同一张
+    @State private var pickingShot = false
+    /// 点开的大图预览，非空时候选区整块显示它
+    @State private var previewImage: UIImage?
     @State private var appeared = true
     @State private var breathing = false
     @State private var freeLeft: Int?
@@ -197,7 +202,9 @@ struct KeyboardRootView: View {
 
     private var candidateArea: some View {
         Group {
-            if !probeText.isEmpty {
+            if let previewImage {
+                previewPanel(previewImage)
+            } else if !probeText.isEmpty {
                 probePanel
             } else if showSettings {
                 settingsPanel
@@ -217,6 +224,32 @@ struct KeyboardRootView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: Metric.candidates)
+    }
+
+    /// 点截图行后的大图：等比铺满候选区，点任意处收起
+    private func previewPanel(_ image: UIImage) -> some View {
+        Button {
+            previewImage = nil
+        } label: {
+            ZStack(alignment: .bottomTrailing) {
+                Color(uiColor: .secondarySystemGroupedBackground)
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(4)
+                Text("点这里收起")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.black.opacity(0.55), in: Capsule())
+                    .padding(7)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(KeyPressStyle())
+        .padding(.horizontal, Metric.side)
     }
 
     /// 上下文面板：空的时候教怎么收，有草稿就列出来。
@@ -335,13 +368,17 @@ struct KeyboardRootView: View {
     private func draftRow(_ line: DraftLine) -> some View {
         HStack(spacing: 6) {
             if line.image {
-                // 图片行没有「谁说的」，用图标占住同一个宽度，列表左边缘不乱
-                Image(systemName: "photo.fill")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 26, height: 18)
-                    .background(Color.accentColor.opacity(0.14),
-                                in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                // 图片行没有「谁说的」，点一下看大图（确认是哪张截图）
+                Button {
+                    openPreview(line)
+                } label: {
+                    HStack(spacing: 6) {
+                        photoBadge
+                        rowText(line)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             } else {
                 Button {
                     toggleSpeaker(line.id)
@@ -354,13 +391,8 @@ struct KeyboardRootView: View {
                                     in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                rowText(line)
             }
-
-            Text(line.text)
-                .font(.system(size: 12))
-                .foregroundStyle(Color(uiColor: .label))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
 
             Button {
                 removeDraft(line.id)
@@ -378,6 +410,31 @@ struct KeyboardRootView: View {
         .frame(height: 28)
         .background(Color(uiColor: .secondarySystemGroupedBackground),
                     in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+
+    private var photoBadge: some View {
+        Image(systemName: "photo.fill")
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(Color.accentColor)
+            .frame(width: 26, height: 18)
+            .background(Color.accentColor.opacity(0.14),
+                        in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+
+    private func rowText(_ line: DraftLine) -> some View {
+        Text(line.text)
+            .font(.system(size: 12))
+            .foregroundStyle(Color(uiColor: .label))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func openPreview(_ line: DraftLine) {
+        guard let file = line.imageFile,
+              let data = ImageStore.data(named: file),
+              let image = UIImage(data: data) else { return }
+        previewImage = image
+        UISelectionFeedbackGenerator().selectionChanged()
     }
 
     private var optionPanel: some View {
@@ -978,6 +1035,7 @@ struct KeyboardRootView: View {
     }
 
     private func openSettings() {
+        previewImage = nil
         let current = Settings.load()
         keyDraft = current.apiKey
         baseDraft = current.baseURL
@@ -1069,6 +1127,7 @@ struct KeyboardRootView: View {
 
     private func generate() {
         guard !isLoading else { return }
+        previewImage = nil
         fullAccess = hasFullAccess()
         showSettings = false
         showManual = false
@@ -1162,6 +1221,7 @@ struct KeyboardRootView: View {
     // MARK: 上下文草稿
 
     private func showCollect() {
+        previewImage = nil
         showSettings = false
         showManual = false
         showIntents = false
@@ -1237,10 +1297,14 @@ struct KeyboardRootView: View {
     /// 相册通了以后用户只需要「截屏 → 切键盘 → 点一条话术」。
     private func autoPickScreenshot() {
         photoAuth = PhotoScreenshot.status
-        guard Settings.load().autoShotOn, hasFullAccess(), !isCollecting, !isLoading else { return }
+        guard Settings.load().autoShotOn, hasFullAccess(),
+              !isCollecting, !isLoading, !pickingShot else { return }
 
         // 1) 剪贴板里已经有新图（长按缩略图拷贝 / 从分享菜单拷贝）
         if let image = freshClipboardImage() {
+            // 记下「这个时间点之前的截图别再用了」，否则相册那条路会
+            // 把同一张图再收一遍，变成截图 1 + 截图 2
+            Settings.store.set(Date().timeIntervalSince1970, forKey: KeyboardRootView.shotFloorKey)
             consume(image)
             return
         }
@@ -1248,12 +1312,15 @@ struct KeyboardRootView: View {
         // 2) 相册里刚截的那张
         guard PhotoScreenshot.canRead else { return }
 
-        let used = Settings.store.string(forKey: KeyboardRootView.lastShotKey)
+        let floorTS = Settings.store.double(forKey: KeyboardRootView.shotFloorKey)
+        let floor = floorTS > 0 ? Date(timeIntervalSince1970: floorTS) : nil
+        pickingShot = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let hit = PhotoScreenshot.latest(newerThan: used)
+            let hit = PhotoScreenshot.latest(after: floor)
             DispatchQueue.main.async {
+                pickingShot = false
                 guard let hit else { return }
-                Settings.store.set(hit.id, forKey: KeyboardRootView.lastShotKey)
+                Settings.store.set(hit.date.timeIntervalSince1970, forKey: KeyboardRootView.shotFloorKey)
                 consume(hit.image)
             }
         }
@@ -1358,31 +1425,34 @@ enum PhotoScreenshot {
         await PHPhotoLibrary.requestAuthorization(for: .readWrite)
     }
 
-    /// 最近一张截图。只要「刚截的」：5 分钟内，且不是上次已经用过的那张。
+    /// 最近一张截图。只认「5 分钟内、而且比上次用过的更晚」的那张。
+    /// 用时间下限而不是 asset id：同一张图从剪贴板和相册进来时是两份数据，id 对不上。
     /// 取图是同步的，必须放在后台线程调用。
-    static func latest(newerThan used: String?) -> (image: UIImage, id: String)? {
+    static func latest(after floor: Date?) -> (image: UIImage, date: Date)? {
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         options.fetchLimit = 40
         let assets = PHAsset.fetchAssets(with: .image, options: options)
 
         var picked: PHAsset?
+        var pickedDate: Date?
         assets.enumerateObjects { asset, _, stop in
             guard asset.mediaSubtypes.contains(.photoScreenshot) else { return }
-            // 上次用过的那张之后就不再往回找，避免每次切键盘都重复生成
-            if asset.localIdentifier == used {
+            guard let created = asset.creationDate else { return }
+            // 已经用过的那张（或更早的）直接停，避免切走再切回又生成一次
+            if let floor, created <= floor {
                 stop.pointee = true
                 return
             }
-            guard let created = asset.creationDate,
-                  Date().timeIntervalSince(created) < 300 else {
+            guard Date().timeIntervalSince(created) < 300 else {
                 stop.pointee = true
                 return
             }
             picked = asset
+            pickedDate = created
             stop.pointee = true
         }
-        guard let asset = picked else { return nil }
+        guard let asset = picked, let created = pickedDate else { return nil }
 
         let request = PHImageRequestOptions()
         request.isSynchronous = true
@@ -1396,7 +1466,7 @@ enum PhotoScreenshot {
             result = image
         }
         guard let result else { return nil }
-        return (result, asset.localIdentifier)
+        return (result, created)
     }
 }
 
