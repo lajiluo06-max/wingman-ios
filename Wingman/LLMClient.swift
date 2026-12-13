@@ -242,7 +242,11 @@ struct RemoteClient {
         baseURL.appendingPathComponent(path)
     }
 
-    private func makeRequest(_ path: String, timeout: TimeInterval = 45) -> URLRequest {
+    private func makeRequest(_ path: String, timeout: TimeInterval = 45) throws -> URLRequest {
+        // 空设备 ID 会让服务端把两台设备算成两份独立额度，宁可直接失败
+        guard Settings.deviceIdAvailable else {
+            throw LLMError.network("无法识别设备，请先打开一次「军师」App")
+        }
         var request = URLRequest(url: endpoint(path))
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
@@ -252,7 +256,7 @@ struct RemoteClient {
     }
 
     func suggest(conversation: String, extra: String) async throws -> ReplyResult {
-        var request = makeRequest("v1/replies")
+        var request = try makeRequest("v1/replies")
         let payload: [String: Any] = ["conversation": conversation, "extra": extra]
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
 
@@ -287,7 +291,7 @@ struct RemoteClient {
 
     /// 订阅完成后上报交易，让服务端记账
     func verifyPurchase(transactionId: String, productId: String, expiresAt: Date?) async throws {
-        var request = makeRequest("v1/iap/verify", timeout: 30)
+        var request = try makeRequest("v1/iap/verify", timeout: 30)
         var payload: [String: Any] = ["transactionId": transactionId, "productId": productId]
         if let expiresAt {
             payload["expiresAt"] = ISO8601DateFormatter().string(from: expiresAt)
@@ -303,6 +307,9 @@ struct RemoteClient {
 
     /// 查询剩余免费次数 / 订阅状态
     func entitlement() async throws -> (freeLeft: Int, entitled: Bool) {
+        guard Settings.deviceIdAvailable else {
+            throw LLMError.network("无法识别设备，请先打开一次「军师」App")
+        }
         var request = URLRequest(url: endpoint("v1/entitlement"))
         request.httpMethod = "GET"
         request.timeoutInterval = 20
