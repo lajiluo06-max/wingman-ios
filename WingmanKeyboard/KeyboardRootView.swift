@@ -219,7 +219,12 @@ struct KeyboardRootView: View {
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
-                if Settings.load().apiKey.isEmpty {
+                let cfg = Settings.load()
+                if cfg.useBackend {
+                    Text("免费 5 次，用完去「军师」App 里订阅")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                } else if cfg.apiKey.isEmpty {
                     Text("首次使用：点 ⚙ → 「📋 从剪贴板读入」")
                         .font(.system(size: 12))
                         .foregroundColor(.orange)
