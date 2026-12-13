@@ -107,7 +107,7 @@ struct LLMClient {
         return lines.joined(separator: "\n")
     }
 
-    func suggest(conversation: String, extra: String) async throws -> ReplyResult {
+    func suggest(conversation: String, extra: String, images: [Data] = []) async throws -> ReplyResult {
         // 免 Key 模式：所有请求走我们自己的后端，模型成本由我们承担
         if let backend = settings.backendURL {
             return try await RemoteClient(baseURL: backend).suggest(conversation: conversation, extra: extra)
@@ -119,31 +119,72 @@ struct LLMClient {
         let base = LLMClient.normalizedBase(settings.baseURL)
         guard let url = URL(string: base + "/chat/completions") else { throw LLMError.badURL(base) }
 
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 45
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        let prompt = PromptBuilder.user(conversation: conversation,
+                                        extra: extra,
+                                        imageCount: images.count)
 
-        let body: [String: Any] = [
-            "model": settings.model,
-            "temperature": 0.9,
-            "messages": [
-                ["role": "system", "content": PromptBuilder.system],
-                ["role": "user", "content": PromptBuilder.user(conversation: conversation, extra: extra)]
+        // content 是数组 = 多模态；字符串 = 纯文本
+        func makeBody(withImages: Bool) -> [String: Any] {
+            let userContent: Any
+            if withImages, !images.isEmpty {
+                var blocks: [[String: Any]] = [["type": "text", "text": prompt]]
+                for data in images {
+                    blocks.append([
+                        "type": "image_url",
+                        "image_url": ["url": "data:image/jpeg;base64," + data.base64EncodedString()]
+                    ])
+                }
+                userContent = blocks
+            } else {
+                userContent = prompt
+            }
+            var body: [String: Any] = [
+                "model": settings.model,
+                "temperature": 0.9,
+                "messages": [
+                    ["role": "system", "content": PromptBuilder.system],
+                    ["role": "user", "content": userContent]
+                ]
             ]
-        ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
-
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await LLMClient.session.data(for: request)
-        } catch {
-            throw LLMError.network(error.localizedDescription)
+            // deepseek-flash 默认开思考模式（effort=high），键盘里等不起。
+            // 只对 DeepSeek 官方端点发这个字段，换别家 provider 不会被拒。
+            if base.contains("deepseek") {
+                if settings.deepThinking == true {
+                    body["thinking"] = ["type": "enabled"]
+                    body["reasoning_effort"] = "low"
+                } else {
+                    body["thinking"] = ["type": "disabled"]
+                }
+            }
+            return body
         }
 
-        guard let http = response as? HTTPURLResponse else { throw LLMError.emptyResponse }
+        func send(_ body: [String: Any]) async throws -> (Data, HTTPURLResponse) {
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 60
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
+            do {
+                let (data, response) = try await LLMClient.session.data(for: request)
+                guard let http = response as? HTTPURLResponse else { throw LLMError.emptyResponse }
+                return (data, http)
+            } catch let error as LLMError {
+                throw error
+            } catch {
+                throw LLMError.network(error.localizedDescription)
+            }
+        }
+
+        var (data, http) = try await send(makeBody(withImages: true))
+
+        // 换成了不支持看图的模型（比如 deepseek-v4-pro）时，退回纯文本再试一次，
+        // 靠截图里 OCR 出来的文字继续工作，而不是直接报错。
+        if http.statusCode == 400, !images.isEmpty {
+            (data, http) = try await send(makeBody(withImages: false))
+        }
+
         guard (200..<300).contains(http.statusCode) else {
             throw LLMError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "")
         }
