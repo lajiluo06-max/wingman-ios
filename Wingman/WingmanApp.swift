@@ -12,6 +12,7 @@ struct WingmanApp: App {
 
 struct ContentView: View {
     @State private var input: String = ""
+    @State private var extra: String = ""
     @State private var options: [ReplyOption] = []
     @State private var read: String = ""
     @State private var isLoading = false
@@ -60,6 +61,12 @@ struct ContentView: View {
                 .frame(minHeight: 150)
                 .scrollContentBackground(.hidden)
                 .padding(8)
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .cornerRadius(10)
+
+            TextField("这次想往哪走（可选，例：推进邀约 / 更稳一点）", text: $extra)
+                .font(.system(size: 13))
+                .padding(10)
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
                 .cornerRadius(10)
 
@@ -184,7 +191,7 @@ struct ContentView: View {
         Task {
             do {
                 let result = try await LLMClient(settings: Settings.load())
-                    .suggest(conversation: conversation, extra: "")
+                    .suggest(conversation: conversation, extra: extra)
                 await MainActor.run {
                     read = result.read
                     options = result.options
