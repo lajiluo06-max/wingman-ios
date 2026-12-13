@@ -48,16 +48,66 @@ private struct Payload: Decodable {
 struct LLMClient {
     let settings: Settings
 
+    /// 键盘扩展里共享 session 有时会被系统秒拒，用独立 ephemeral 配置更稳。
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 45
+        config.timeoutIntervalForResource = 60
+        config.waitsForConnectivity = true
+        return URLSession(configuration: config)
+    }()
+
+    static func normalizedBase(_ raw: String) -> String {
+        var base = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        if !base.lowercased().contains("/v1"), base.lowercased().contains("deepseek") {
+            base += "/v1"
+        }
+        return base
+    }
+
+    /// 诊断：返回 Key 前缀、最终 URL、HTTP 状态或系统错误码。
+    static func probe(settings: Settings) async -> String {
+        var lines: [String] = []
+        let key = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        lines.append("Key：" + (key.isEmpty ? "空" : "\(key.prefix(7))…\(key.suffix(4))｜\(key.count) 位"))
+        let base = normalizedBase(settings.baseURL)
+        let full = base + "/chat/completions"
+        lines.append("URL：" + full)
+        guard let url = URL(string: full) else { return lines.joined(separator: "\n") + "\nURL 非法" }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        let body: [String: Any] = [
+            "model": settings.model,
+            "max_tokens": 1,
+            "messages": [["role": "user", "content": "hi"]]
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+            lines.append("HTTP：\(code)")
+            if let text = String(data: data, encoding: .utf8) {
+                lines.append("返回：" + String(text.prefix(100)))
+            }
+        } catch {
+            let ns = error as NSError
+            lines.append("错误：\(ns.localizedDescription)")
+            lines.append("码：\(ns.domain) \(ns.code)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     func suggest(conversation: String, extra: String) async throws -> ReplyResult {
         let key = settings.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw LLMError.noKey }
 
-        var base = settings.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        while base.hasSuffix("/") { base.removeLast() }
-        // 用户常只填 https://api.deepseek.com，漏了 /v1 → 自动补
-        if !base.lowercased().contains("/v1"), base.lowercased().contains("deepseek") {
-            base += "/v1"
-        }
+        let base = LLMClient.normalizedBase(settings.baseURL)
         guard let url = URL(string: base + "/chat/completions") else { throw LLMError.badURL(base) }
 
         var request = URLRequest(url: url)
@@ -79,7 +129,7 @@ struct LLMClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await LLMClient.session.data(for: request)
         } catch {
             throw LLMError.network(error.localizedDescription)
         }
