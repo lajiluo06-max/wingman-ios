@@ -44,7 +44,11 @@ struct KeyboardRootView: View {
     var body: some View {
         VStack(spacing: 6) {
             content
-            keyRow
+            if showSettings {
+                settingsKeyRow
+            } else {
+                keyRow
+            }
         }
         .onAppear { fullAccess = hasFullAccess() }
         .padding(.horizontal, 10)
@@ -211,7 +215,7 @@ struct KeyboardRootView: View {
             }
             .buttonStyle(.plain)
 
-            Text("键盘里可能打不了字 → 用上面这招：在「军师」App 里点「复制 Key 到剪贴板」，再点这里。")
+            Text("键盘里打不了字 → 先在军师 App 点「复制 Key」，再点上面按钮")
                 .font(.system(size: 10.5))
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -224,30 +228,50 @@ struct KeyboardRootView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            HStack(spacing: 10) {
-                Button("取消") { showSettings = false }
-                    .font(.system(size: 14))
-                    .foregroundColor(.secondary)
-
-                Button("🔌 测试") { runProbe() }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(Color.blue)
-                    .cornerRadius(8)
-
-                Button("保存") { saveSettings() }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 7)
-                    .background(Color.teal)
-                    .cornerRadius(8)
-            }
         }
         .padding(.top, 2)
+    }
+
+    /// 设置态下把底部按键行换成「取消 / 测试 / 保存」，避免被键盘高度裁掉。
+    private var settingsKeyRow: some View {
+        HStack(spacing: 8) {
+            Button { showSettings = false } label: {
+                Text("取消")
+                    .font(.system(size: 15))
+                    .foregroundColor(Color(uiColor: .label))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(Color(uiColor: .secondarySystemBackground))
+                    .cornerRadius(9)
+            }
+            .buttonStyle(.plain)
+
+            Button { runProbe() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "bolt.horizontal.circle")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text("测试")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .background(Color.blue)
+                .cornerRadius(9)
+            }
+            .buttonStyle(.plain)
+
+            Button { saveSettings() } label: {
+                Text("保存")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(Color.teal)
+                    .cornerRadius(9)
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private func runProbe() {
@@ -414,6 +438,8 @@ struct KeyboardRootView: View {
     private func generate() {
         guard !isLoading else { return }
         fullAccess = hasFullAccess()
+        showSettings = false
+        probeText = ""
 
         let manual = manualText.trimmingCharacters(in: .whitespacesAndNewlines)
         let clip = manual.isEmpty
